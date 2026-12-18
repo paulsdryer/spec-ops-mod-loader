@@ -1,0 +1,94 @@
+[WeaponFontSmall]	AA12	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>o<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>c<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>c<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>c<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>o<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>o<Fonts:/>
+[WeaponFontSmall]	AK47	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>g<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>V<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>V<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>V<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>V<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>V<Fonts:/>
+[WeaponFontSmall]	Barrett	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>p<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>d<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>d<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>d<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>d<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>d<Fonts:/>
+[WeaponFontSmall]	Beretta	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>h<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>E<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>E<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>E<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>h<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>h<Fonts:/>
+[WeaponFontSmall]	DesertEagle	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>c<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>G<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>G<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>G<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>c<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Demo>c<Fonts:/>
+[WeaponFontSmall]	Famas	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>l<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>R<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>R<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>R<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>R<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>R<Fonts:/>
+[WeaponFontSmall]	GrenadeFrag	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>0<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>0<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>0<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>0<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>2<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>2<Fonts:/>
+[WeaponFontSmall]	GrenadeSticky	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>2<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>2<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>2<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>2<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>7<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>7<Fonts:/>
+[WeaponFontSmall]	HK417	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>k<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>P<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>P<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>P<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>P<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>P<Fonts:/>
+[WeaponFontSmall]	MachineGun	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>q<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>e<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>e<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>e<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>e<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>e<Fonts:/>
+[WeaponFontSmall]	MicroUzi	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>n<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>M<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>M<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>M<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>n<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>n<Fonts:/>
+[WeaponFontSmall]	Milkor	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>r<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>a<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>a<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>a<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>a<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>a<Fonts:/>
+[WeaponFontSmall]	P90	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>e<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>U<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>U<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>U<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>e<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>e<Fonts:/>
+[WeaponFontSmall]	RPG	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>s<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>b<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>b<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>b<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>b<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>b<Fonts:/>
+[WeaponFontSmall]	Sawedoff	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>m<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>J<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>J<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>J<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>m<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>m<Fonts:/>
+[WeaponFontSmall]	Scar	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>b<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>B<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>B<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>B<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>B<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>B<Fonts:/>
+[WeaponFontSmall]	Shotgun	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>i<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>H<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>H<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>H<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>i<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>i<Fonts:/>
+[WeaponFontSmall]	Sniper	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>a<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>h<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>h<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>h<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>h<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>h<Fonts:/>
+[WeaponFontSmall]	Stationary	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>c<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>c<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>c<Fonts:/>	<Fonts:UI_Fonts.Font_WeaponIcons_Small_SP>c<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>I<Fonts:/>	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>I<Fonts:/>
+[SCAR_G YUIDataProvider_Weapons]	FriendlyName	SCAR-H	FN SCAR	FN SCAR	FN SCAR	HK G3 Launcher	HK G3 with launcher
+[YPickupActor]	m_ammoFullMessage	<Fonts:UI_Fonts.Font_WeaponIcons_HiRes>`z<Fonts:/> Ammo Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`z<Fonts:/> Ammo Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`z<Fonts:/> Ammo Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`z<Fonts:/> Ammo Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`z<Fonts:/> Ammo Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`z<Fonts:/> Ammo Full
+[YPickup_Grenade]	m_grenadesFullMessages[0]	<Fonts:UI_Fonts.Font_WeaponIcons_HiRes>`W<Fonts:/> Explosives Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`W<Fonts:/> Explosives Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`W<Fonts:/> Explosives Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`W<Fonts:/> Explosives Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`W<Fonts:/> IEDs Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`W<Fonts:/> IEDs Full
+[YPickup_Grenade]	m_grenadesFullMessages[1]	<Fonts:UI_Fonts.Font_WeaponIcons_HiRes>`n<Fonts:/> Flash Bangs Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`n<Fonts:/> Flash Bangs Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`n<Fonts:/> Flash Bangs Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`n<Fonts:/> Flash Bangs Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`n<Fonts:/> Flash Bangs Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`n<Fonts:/> Flash Bangs Full
+[YPickup_Grenade]	m_grenadesFullMessages[2]	<Fonts:UI_Fonts.Font_WeaponIcons_HiRes>`m<Fonts:/> Sticky Grenades Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`m<Fonts:/> Sticky Grenades Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`m<Fonts:/> Sticky Grenades Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`m<Fonts:/> Sticky Grenades Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`m<Fonts:/> C4 Full	<Fonts:UI_HUD.Icons.WeaponGlyphs_HiRes>`m<Fonts:/> C4 Full
+[AA12 YUIDataProvider_Weapons]	FriendlyName	AA12	Hawk Police	Hawk bullpup	Hawk sawed-off	AA12	AA12
+[AA12 YUIDataProvider_Weapons]	Description	AA12	Hawk Police	Hawk bullpup	Hawk sawed-off	AA12	AA12
+[AK47 YUIDataProvider_Weapons]	FriendlyName	AK-47	AK-47	AK-74	Type 81	AK-47	AK-47
+[BarrettM99 YUIDataProvider_Weapons]	FriendlyName	M-99 Sniper	Remington 700	QBU-88 with scope	Remington 700	M82A1	M82A1
+[BenelliM1014 YUIDataProvider_Weapons]	FriendlyName	M1014	SPAS-12	Remington 870	TPS	M1014	M1014
+[DesertEagle YUIDataProvider_Weapons]	FriendlyName	Desert Eagle	Desert Eagle	S&W M&P45	Tokarev TT	Desert Eagle	Desert Eagle
+[FAMAS YUIDataProvider_Weapons]	FriendlyName	FAMAS	Type 95 with scope	Type 95	Type 05	RPK	RPK
+[FNP90 YUIDataProvider_Weapons]	FriendlyName	P90	Type 05 with suppressor	HK SP89	Type 79	P90	P90
+[Grenade YUIDataProvider_Weapons]	Description	Frag Grenades explode after a short delay.	Frag Grenades explode after a short delay.	Frag Grenades explode after a short delay.	Frag Grenades explode after a short delay.	IEDs explode after a short delay.	IEDs explode after a short delay.
+[Grenade YUIDataProvider_Weapons]	FriendlyName	Frag Grenade	Frag Grenade	Frag Grenade	Frag Grenade	IED	IED
+[HK417 YUIDataProvider_Weapons]	FriendlyName	417	QBU-88 with scope	Type 95 with scope	QBU-88	Dragunov	Dragunov
+[HnUMP45 YUIDataProvider_Weapons]	FriendlyName	UMP 45	UMP	UMP SBR	UMP with suppressor	UMP 45	UMP 45
+[M2E2HMG YUIDataProvider_Weapons]	FriendlyName	M2E2HMG	M2E2HMG	M2E2HMG	M2E2HMG	Mounted PKMB	Mounted PKMB
+[M4Carbine YUIDataProvider_Weapons]	FriendlyName	M4A1	AK-74	Zastava M85	UMP SBR	M4 Launcher	M4 with launcher
+[M9A1 YUIDataProvider_Weapons]	FriendlyName	M9	Beretta M9	SIG Sauer P226	M77	M9	M9
+[MicroUzi YUIDataProvider_Weapons]	FriendlyName	Micro 9mm	MAC-10	MPi 69	Sa vz. 61	Micro 9mm	Micro 9mm
+[Milkor YUIDataProvider_Weapons]	FriendlyName	M32 MGL	HK69	HK69	HK69	SMAW	SMAW
+[PythonElite YUIDataProvider_Weapons]	FriendlyName	.44 Magnum	Colt Cobra	Police revolver	Taurus Judge	.44 Magnum	.44 Magnum
+[RPG YUIDataProvider_Weapons]	FriendlyName	RPG-7	RPG-7V	RPG-7V	RPG-7V	RPG-7	RPG-7
+[SAW YUIDataProvider_Weapons]	FriendlyName	M249 SAW	Minimi SPW	Type 88 GPMG	Minimi SPW	M249 SAW	M249 SAW
+[SawedOffShotgun YUIDataProvider_Weapons]	FriendlyName	W1300	Hawk sawed-off	TPS	Remington 870	W1300	W1300
+[SCAR YUIDataProvider_Weapons]	FriendlyName	SCAR-H	FN SCAR	FN SCAR	FN SCAR	HK G3 Launcher	HK G3 with launcher
+[SteyrElite YUIDataProvider_Weapons]	FriendlyName	Scout Tactical	QBU-88 with scope	Remington 700	QBU-88 with scope	M24	M24
+[TAR21 YUIDataProvider_Weapons]	FriendlyName	TAR 21	Type 95	Type 05 with suppressor	Type 95 with scope	HK G3 Launcher	HK G3
+[YProj_FragGrenade]	m_projectileName	FRAG	FRAG	FRAG	FRAG	IED	IED
+[YProj_StickyGrenade_Base]	m_projectileName	STICKY	STICKY	STICKY	STICKY	C4	C4
+[YWeapon_AA12]	m_ammoName	AA12 Ammo	Hawk Police Ammo	Hawk bullpup Ammo	Hawk sawed-off Ammo	AA12 Ammo	AA12 Ammo
+[YWeapon_AA12]	m_weaponName	AA12	Hawk Police	Hawk bullpup	Hawk sawed-off	AA12	AA12
+[YWeapon_AK47]	m_ammoName	AK47 Ammo	AK-47 Ammo	AK-74 Ammo	Type 81 Ammo	AK-47 Ammo	AK-47 Ammo
+[YWeapon_AK47]	m_weaponName	AK47	AK-47	AK-74	Type 81	AK-47	AK-47
+[YWeapon_BarrettM99]	m_ammoName	M-99 Sniper Ammo	Remington 700 Ammo	QBU-88 with scope Ammo	Remington 700 Ammo	M82A1 Ammo	M82A1 Ammo
+[YWeapon_BarrettM99]	m_weaponName	M-99 Sniper	Remington 700	QBU-88 with scope	Remington 700	M82A1	M82A1
+[YWeapon_BenelliM1014]	m_ammoName	M1014 Shells	SPAS-12 Shells	Remington 870 Shells	TPS Shells	M1014 Shells	M1014 Shells
+[YWeapon_BenelliM1014]	m_weaponName	M1014	SPAS-12	Remington 870	TPS	M1014	M1014
+[YWeapon_DesertEagle50AE]	m_ammoName	Desert Eagle Ammo	Desert Eagle Ammo	S&W M&P45 Ammo	Tokarev TT Ammo	Desert Eagle Ammo	Desert Eagle Ammo
+[YWeapon_DesertEagle50AE]	m_weaponName	Desert Eagle	Desert Eagle	S&W M&P45	Tokarev TT	Desert Eagle	Desert Eagle
+[YWeapon_FAMAS]	m_ammoName	FAMAS Ammo	Type 95 with scope Ammo	Type 95 Ammo	Type 05 Ammo	RPK Ammo	RPK Ammo
+[YWeapon_FAMAS]	m_weaponName	FAMAS	Type 95 with scope	Type 95	Type 05	RPK	RPK
+[YWeapon_FNP90]	m_ammoName	P90 Ammo	Type 05 with suppressor Ammo	HK SP89 Ammo	Type 79 Ammo	P90 Ammo	P90 Ammo
+[YWeapon_FNP90]	m_weaponName	P90	Type 05 with suppressor	HK SP89	Type 79	P90	P90
+[YWeapon_Grenade]	m_ammoName	Grenades	Grenades	Grenades	Grenades	IEDs	IEDs
+[YWeapon_Grenade]	m_weaponName	Frag Grenade	Frag Grenade	Frag Grenade	Frag Grenade	IED	IED
+[YWeapon_HK417]	m_ammoName	417 Ammo	QBU-88 with scope Ammo	Type 95 with scope Ammo	QBU-88 Ammo	Dragunov Ammo	Dragunov Ammo
+[YWeapon_HK417]	m_weaponName	417	QBU-88 with scope	Type 95 with scope	QBU-88	Dragunov	Dragunov
+[YWeapon_HnKUMP45]	m_ammoName	UMP 45 Ammo	UMP Ammo	UMP SBR Ammo	UMP with suppressor Ammo	UMP 45 Ammo	UMP 45 Ammo
+[YWeapon_HnKUMP45]	m_weaponName	UMP 45	UMP	UMP SBR	UMP with suppressor	UMP 45	UMP 45
+[YWeapon_M4Carbine]	m_ammoName	M4A1 Ammo	AK-74 Ammo	Zastava M85 Ammo	UMP SBR Ammo	M4 Launcher Ammo	M4 with launcher Ammo
+[YWeapon_M4Carbine]	m_weaponName	M4A1	AK-74	Zastava M85	UMP SBR	M4 Launcher	M4 with launcher
+[YWeapon_M9A1]	m_ammoName	M9 Ammo	Beretta M9 Ammo	SIG Sauer P226 Ammo	M77 Ammo	M9 Ammo	M9 Ammo
+[YWeapon_M9A1]	m_weaponName	M9	Beretta M9	SIG Sauer P226	M77	M9	M9
+[YWeapon_MicroUzi]	m_ammoName	Micro 9mm Ammo	MAC-10 Ammo	MPi 69 Ammo	Sa vz. 61 Ammo	Micro 9mm Ammo	Micro 9mm Ammo
+[YWeapon_MicroUzi]	m_weaponName	Micro 9mm	MAC-10	MPi 69	Sa vz. 61	Micro 9mm	Micro 9mm
+[YWeapon_MilkorMGL]	m_ammoName	M32 MGL Ammo	HK69 Ammo	HK69 Ammo	HK69 Ammo	SMAW Ammo	SMAW Ammo
+[YWeapon_MilkorMGL]	m_weaponName	M32 MGL	HK69	HK69	HK69	SMAW	SMAW
+[YWeapon_PythonElite]	m_ammoName	.44 Magnum Ammo	Colt Cobra Ammo	Police revolver Ammo	Taurus Judge Ammo	.44 Magnum Ammo	.44 Magnum Ammo
+[YWeapon_PythonElite]	m_weaponName	.44 Magnum	Colt Cobra	Police revolver	Taurus Judge	.44 Magnum	.44 Magnum
+[YWeapon_RPG]	m_ammoName	RPG-7 Ammo	RPG-7V Ammo	RPG-7V Ammo	RPG-7V Ammo	RPG-7 Ammo	RPG-7 Ammo
+[YWeapon_RPG]	m_weaponName	RPG-7	RPG-7V	RPG-7V	RPG-7V	RPG-7	RPG-7
+[YWeapon_SAW]	m_ammoName	SAW Ammo	Minimi SPW Ammo	Type 88 GPMG Ammo	Minimi SPW Ammo	M249 SAW Ammo	M249 SAW Ammo
+[YWeapon_SAW]	m_weaponName	M249 SAW	Minimi SPW	Type 88 GPMG	Minimi SPW	M249 SAW	M249 SAW
+[YWeapon_SawedOffShotgun]	m_ammoName	W1300 Shells	Hawk sawed-off Shells	TPS Shells	Remington 870 Shells	W1300 Shells	W1300 Shells
+[YWeapon_SawedOffShotgun]	m_weaponName	W1300	Hawk sawed-off	TPS	Remington 870	W1300	W1300
+[YWeapon_SCAR]	m_ammoName	SCAR Ammo	FN SCAR Ammo	FN SCAR Ammo	FN SCAR Ammo	HK G3 Launcher Ammo	HK G3 with launcher Ammo
+[YWeapon_SCAR]	m_weaponName	SCAR-H	FN SCAR	FN SCAR	FN SCAR	HK G3 Launcher	HK G3 with launcher
+[YWeapon_Stationary]	m_ammoName	Turret Ammo	Turret Ammo	Turret Ammo	Turret Ammo	PKMB Ammo	PKMB Ammo
+[YWeapon_Stationary]	m_weaponName	Turret	Turret	Turret	Turret	Mounted PKMB	Mounted PKMB
+[YWeapon_SteyrElite]	m_ammoName	Scout Tactical Ammo	QBU-88 with scope Ammo	Remington 700 Ammo	QBU-88 with scope Ammo	M24 Ammo	M24 Ammo
+[YWeapon_SteyrElite]	m_weaponName	Scout Tactical	QBU-88 with scope	Remington 700	QBU-88 with scope	M24	M24
+[YWeapon_TAR21]	m_ammoName	TAR 21 Ammo	Type 95 Ammo	Type 05 with suppressor Ammo	Type 95 with scope Ammo	HK G3 Launcher Ammo	HK G3 Ammo
+[YWeapon_TAR21]	m_weaponName	TAR 21	Type 95	Type 05 with suppressor	Type 95 with scope	HK G3 Launcher	HK G3
