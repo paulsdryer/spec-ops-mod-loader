@@ -1,4 +1,4 @@
-"""Read-only comparison of the local 1.0.1 release and the reviewer build."""
+"""Read-only comparison of the local 1.0.2 release and the reviewer build."""
 from pathlib import Path
 import hashlib
 import struct
@@ -7,7 +7,7 @@ import uuid
 import zipfile
 
 root = Path(__file__).resolve().parent
-release_hash = "2bae37d5c3cf8cedf494dbe62b0365d2ae059927c0ff2a8a0b12513a72af90fe"
+release_hash = (root / "RELEASE.sha256").read_text(encoding="ascii").split()[0]
 exe = "Spec Ops Mod Loader.exe"
 
 def require(ok, message):
@@ -38,9 +38,9 @@ def compiler_fields(data):
     sys.exit("Missing GUID heap")
 
 def compare(original):
-    rebuilt = root / "Rebuilt 1.0.1.zip"
+    rebuilt = root / "Rebuilt 1.0.2.zip"
     require(hashlib.sha256(original.read_bytes()).hexdigest() == release_hash,
-            "Reference ZIP differs from the local 1.0.1 release")
+            "Reference ZIP differs from the local 1.0.2 release")
     hashes = {}
     for line in (root / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
         digest, name = line.split("  ", 1)
@@ -67,6 +67,6 @@ def compare(original):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit('Usage: python verify.py "path to original 1.0.1 ZIP"')
+        sys.exit('Usage: python verify.py "path to original 1.0.2 ZIP"')
     compare(Path(sys.argv[1]))
 

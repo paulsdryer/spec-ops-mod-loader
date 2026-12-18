@@ -1,4 +1,4 @@
-# Build and verify version 1.0.1
+# Build and verify version 1.0.2
 
 Use a fresh extraction on 64-bit Windows. Preserve paths and line endings. No game installation, administrator privileges, network access during compilation or pip packages are required.
 
@@ -21,17 +21,21 @@ Use a fresh extraction on 64-bit Windows. Preserve paths and line endings. No ga
 python -B .\build.py
 ```
 
-3. The original `loader/nexus/bundle.py` regenerates Version.cs, compiles the executable using the listed framework compiler and stages the selected Python components. The review wrapper checks the file list and hashes of all 580 files other than the newly compiled launcher. It writes `Rebuilt 1.0.1.zip` beside this document. For another run, use a fresh extraction.
+3. The build script stages the Python components and tools, then checks the 579 runtime entries against a pinned digest of the sorted SHA-256 manifest. It embeds that manifest in the launcher as RuntimeHashes and checks all 580 non-launcher files against SHA256SUMS.txt. The resulting archive is Rebuilt 1.0.2.zip. Use a fresh extraction for another run.
 
 ## Optional comparison with the original ZIP
 
 If the original upload is available locally, pass its path as the argument. This reads both archives without starting the game or loader.
 
 ```powershell
-python -B .\verify.py "C:\Review\Spec Ops Mod Loader 1.0.1.zip"
+python -B .\verify.py "C:\Review\Spec Ops Mod Loader 1.0.2.zip"
 ```
 
-The reference ZIP has SHA-256 `2bae37d5c3cf8cedf494dbe62b0365d2ae059927c0ff2a8a0b12513a72af90fe`. The exact release launcher has SHA-256 `93d322a2cb430bd858920297c5617528bbb72f82e8c07d7c5cb06945f3cdee67`.
+RELEASE.sha256 records the reference ZIP digest. SHA256SUMS.txt lists each release file, including Spec Ops Mod Loader.exe.
 
 The comparison checks the reference ZIP, every reference file hash and both file lists. It compares the extracted bytes of each file. ZIP timestamps and compression can vary. The .NET Framework compiler generates a fresh PE timestamp and module version ID. The ID appears in the GUID heap and in a compiler-generated type name. The verifier checks the two copies agree in each executable and reports failure for any other byte difference. Other compiler versions may produce a different layout.
+
+## Maintainer release
+
+In a separate fresh copy, run `python -B .\build.py --release` to create the distribution ZIP and replace the two reference checksum files in that copy. Publish those checksums with the corresponding source. Keep the reference checksums unchanged when verifying a release.
 

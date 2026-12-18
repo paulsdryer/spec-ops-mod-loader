@@ -1,4 +1,5 @@
-"""Local source-review build for Spec Ops Mod Loader 1.0.1. No game or network access."""
+"""Build the local 1.0.2 distribution or a comparison copy without the game or network."""
+import argparse
 import hashlib
 import sys
 import zipfile
@@ -8,7 +9,7 @@ root = Path(__file__).resolve().parent
 sys.path.insert(0, str(root / "loader/nexus"))
 import bundle
 
-def build():
+def build(release):
     bundle.embed = root / bundle.embed.name
     if not bundle.embed.is_file():
         sys.exit("Missing " + bundle.embed.name + ". See BUILD.md.")
@@ -17,27 +18,39 @@ def build():
         sys.exit("Unexpected Python dependency hash. See BUILD.md.")
     if bundle.out.exists():
         sys.exit("Use a freshly extracted source tree for each build.")
+    output = root / ("Spec Ops Mod Loader 1.0.2.zip" if release else "Rebuilt 1.0.2.zip")
+    if output.exists():
+        sys.exit("Remove the previous output or use a fresh source tree.")
     bundle.stage()
-    # Use the release manifest to select precisely the files distributed in 1.0.1.
-    # CPython already provides zipimport as a frozen module in python313.dll.
-    hashes = {}
-    for line in (root / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
-        digest, name = line.split("  ", 1)
-        hashes[name] = digest
     files = {f.relative_to(bundle.out).as_posix(): f for f in bundle.out.rglob("*") if f.is_file()}
-    files.pop("SOTL Loader/Python/Lib/zipimport.pyc", None)
-    if files.keys() != hashes.keys():
-        sys.exit("File list differs from the release manifest.")
-    for name, f in files.items():
-        if name != bundle.exe and hashlib.sha256(f.read_bytes()).hexdigest() != hashes[name]:
-            sys.exit("Release data mismatch in " + name)
-    output = root / "Rebuilt 1.0.1.zip"
+    if len(files) != 581 or bundle.exe not in files or "README - Spec Ops Mod Loader.txt" not in files:
+        sys.exit("Unexpected release layout.")
+    manifest = root / "SHA256SUMS.txt"
+    hashes = {name: hashlib.sha256(f.read_bytes()).hexdigest() for name,f in files.items()}
+    if not release:
+        expected = {}
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            digest, name = line.split("  ", 1)
+            expected[name] = digest
+        if hashes.keys() != expected.keys():
+            sys.exit("File list differs from the release manifest.")
+        for name, value in hashes.items():
+            if name != bundle.exe and expected[name] != value:
+                sys.exit("Release data mismatch in " + name)
     with zipfile.ZipFile(output, "x", zipfile.ZIP_DEFLATED, compresslevel=7, allowZip64=False) as z:
         for key in sorted(files):
             z.write(files[key], key)
-    print("Verified", len(files) - 1, "non-launcher files. For the EXE comparison see BUILD.md.")
+    if release:
+        manifest.write_text("".join(hashes[name]+"  "+name+"\n" for name in sorted(hashes)),encoding="ascii",newline="\n")
+        reference = hashlib.sha256(output.read_bytes()).hexdigest()
+        (root / "RELEASE.sha256").write_text(reference+"  "+output.name+"\n",encoding="ascii",newline="\n")
+        print("ZIP SHA-256", reference)
+    else:
+        print("Verified", len(files) - 1, "non-launcher files. For the EXE comparison see BUILD.md.")
     print(output)
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--release",action="store_true",help="Create a distribution and update this working copy's release checksums")
+    build(parser.parse_args().release)
 

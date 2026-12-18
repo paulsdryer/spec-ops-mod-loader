@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.1
+Spec Ops: The Line for Windows  |  Version 1.0.2
 
 INSTALL
 
@@ -18,10 +18,17 @@ INSTALL
 3. Open Spec Ops Mod Loader.exe from that folder. Keep the SOTL Loader
    folder beside it. No separate Python installation or online account is needed.
 
-To update from 1.0.0, close the game and loader. Extract the whole new ZIP
-into the same game folder and replace the loader files when prompted. Keep
-your mod archives and backups. Reopen the loader, check your full selection
-and click Install selected to rebuild any combination that previously failed.
+To update, close the game and loader. Move the old SOTL Loader folder
+outside the game folder. Extract the entire new ZIP into the game folder.
+Replace the loader EXE and guide when prompted. Keep your mod
+archives and backups. Reopen the loader and check your full selection.
+
+Keep mods in a separate Mods folder. At startup and before launching a
+bundled tool, the loader checks all 579 files under SOTL Loader against
+SHA-256 hashes inside its EXE. If a file is missing, changed or unexpected,
+the loader stops. Move that folder aside and extract a fresh copy of the
+entire ZIP from a trusted source. These checks cover the bundled files
+only. Always verify the source of your loader download and separate mods.
 
 USE
 

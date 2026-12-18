@@ -223,6 +223,7 @@ namespace LineLoader {
         return ReportTool(null,"",name,args);
     }
     static string ReportTool(Action<string> status,string label,string name,params string[] args){
+        RuntimeIntegrity.Verify();
         string script=Tool(name);
         if(!File.Exists(Python)||!File.Exists(script))throw new InvalidDataException("Extract the entire loader ZIP beside SRGame. Missing helper: "+Path.GetFileName(script)+"");
         string cmd="-I -B -u -X utf8 \""+script+"\" "+String.Join(" ",args.Select(x=>"\""+x+"\""));
@@ -848,8 +849,9 @@ namespace LineLoader {
         MessageBox.Show("Extract the entire ZIP into your Spec Ops game folder, next to Binaries and SRGame. Then open the loader there.","Spec Ops Mod Loader",MessageBoxButtons.OK,MessageBoxIcon.Information);
         return;
     }
-    if(!Service.CanMerge){
-        MessageBox.Show("The SOTL Loader folder is missing or incomplete. Extract the entire ZIP again, keeping the folders together.","Spec Ops Mod Loader",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+    try { RuntimeIntegrity.Verify(); }
+    catch (InvalidDataException e) {
+        MessageBox.Show(e.Message,"Spec Ops Mod Loader",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         return;
     }
     using(var form=new LoaderForm()){
