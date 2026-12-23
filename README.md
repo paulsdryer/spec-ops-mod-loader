@@ -1,6 +1,14 @@
-# Spec Ops Mod Loader 1.0.20
+# Spec Ops Mod Loader 1.0.21
 
 Source for moderator review of [Nexus Mods entry 72](https://www.nexusmods.com/specopstheline/mods/72?tab=files). See [BUILD.md](BUILD.md) to compile and compare against the release. The game is unnecessary for those checks.
+
+## Changes in 1.0.21
+
+- Recognize Field Conditions campaign packages by their contents, including renamed archives.
+- Keep the campaign's object tables and scripts when combining shared missions and SRGame.upk with High Resolution Textures 0.8.9. Apply verified compatible textures before the FPS or No Hat add-on.
+- Give selected squad models and their matching textures priority over bundled squad appearances. Keep existing checks for incompatible edits.
+- Merge My Mix pause audio when the shared cooked property matches exactly. Verify remapped names and audio objects before installation.
+- Keep Field Conditions weapon classes intact when no separate multiplayer or weapon overlay is selected.
 
 ## Changes in 1.0.20
 
@@ -31,7 +39,7 @@ The loader recognizes additional whole-squad Rangers and Ready or Not archives. 
 
 ## Contents
 
-- `loader/nexus/` contains the Windows Forms application, catalog, player guide and release build script. The generated assembly version is 1.0.20.0.
+- `loader/nexus/` contains the Windows Forms application, catalog, player guide and release build script. The generated assembly version is 1.0.21.0.
 - `loader/nexus/runtime/` contains the 29 Python modules and the retail package list. The distribution ships these modules as plain source.
 - `loader/extensions/Supported.tsv`, `loader/Known.txt`, `labels/current/Changes.tsv` and `selector/Squad.ico` supply the other compiler resources.
 - `build.py` and `verify.py` are review utilities added for this source package. `SHA256SUMS.txt` lists the SHA-256 of every file inside the original local release ZIP.

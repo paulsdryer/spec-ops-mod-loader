@@ -691,6 +691,7 @@ namespace LineLoader {
                             item.OutfitSlots=7;
                         item.Detail="Squad and weapons    ·    "+item.Detail;
                     }
+                    else if(item.WeaponSet&&CampaignLayout(item.Targets))item.Detail="Campaign and weapons    ·    "+item.Detail;
                     else if(item.WeaponSet)item.Detail="Weapon set    ·    "+item.Detail;
                     else if(SkinMaps(item.Targets)||SquadWithCore(item.Targets)){
                         item.IncludesSquad=true;
@@ -892,6 +893,20 @@ namespace LineLoader {
         if(item.Recipe==null)return SkinMaps(item.Entries.Keys);
         return item.Recipe.Ops[3]=="0"&&item.Recipe.Ops[4]=="0"&&item.Recipe.Ops.Take(3).Any(v=>v!="0");
     }
+    // Gameplay builds include a HUD, localization and weapon edits. Keep
+    // weapon-set exclusivity, but identify campaign packages by their content
+    // layout, even when the archive is renamed or supplied as a folder.
+    static bool CampaignLayout(IEnumerable<string> paths){
+        if(paths==null)return false;
+        var keys=new HashSet<string>(paths,CI);
+        if(!keys.Contains(CorePath)||!keys.Contains(HudPath)||!keys.Contains("Localization/INT/SRGame.int")
+           ||keys.Any(k=>!IsPackage(k)&&!CI.Equals(k,"Localization/INT/SRGame.int")))return false;
+        var names=new HashSet<string>(keys.Select(k=>Path.GetFileName(k)),CI);
+        return names.Contains("YGAMEINFO_SP_CONTENT_SF.upk")&&names.Contains("SP_Atrium01_01_K.upk")
+            &&names.Contains("SP_CityGate01_02_K.upk")&&names.Contains("SP_Atrium01_P.upk")
+            &&names.Contains("SP_Bridge_P.upk")&&names.Any(k=>k.StartsWith("AIFeedback_",StringComparison.OrdinalIgnoreCase));
+    }
+    static bool CampaignBuild(Item m){return m.ExternalWeapons&&CampaignLayout(m.Entries.Keys);}
     static bool WeaponLayer(Item item){return item.WeaponSet&&!item.Full&&!item.Multiplayer;}
     static string Shortage(long bytes){
         if(bytes<1073741824L)return ((bytes+1048575L)/1048576L)+" MiB";
@@ -972,7 +987,7 @@ namespace LineLoader {
                 item.Recipe=All.FirstOrDefault(r=>r.Size==-1 && r.Sha==stamp);
             }
             item.Full=Intake.Overhaul(item.Entries.Keys);
-            item.Translation=!item.Full&&!Intake.CampaignOption(item.Variant)&&(item.Entries.Keys.Any(Intake.Translation)||item.Entries.Keys.Any(x=>x.EndsWith("_LOC_INT.upk",StringComparison.OrdinalIgnoreCase)));
+            item.Translation=!item.Full&&!CampaignLayout(item.Entries.Keys)&&!Intake.CampaignOption(item.Variant)&&(item.Entries.Keys.Any(Intake.Translation)||item.Entries.Keys.Any(x=>x.EndsWith("_LOC_INT.upk",StringComparison.OrdinalIgnoreCase)));
             item.ExternalWeapons=!item.Full&&!item.Multiplayer&&item.Recipe==null&&Intake.WeaponSet(item.Entries.Keys);
             item.WeaponSet=item.ExternalWeapons||item.Recipe!=null&&item.Recipe.Ops[3]!="0";
             item.Bundle=item.ExternalWeapons&&!item.Full&&MixedSquad(item.Entries.Keys);
@@ -1050,7 +1065,9 @@ namespace LineLoader {
         if(items.Any(i=>i.Hash==Trio))summary+="\r\nSalem, Rios and Lugo use all three squad slots. Their armour and headgear will be kept when combining compatible packs.";
         if(items.Any(i=>i.Hash==SquadTextures||i.Hash==GunTextures)&&items.Length>1)
             summary+="\r\nReplacement models keep their own textures. The original 4K packs supply the remaining details.";
-        if(weaponSets.Length==1&&!weaponSets[0].Active)summary+="\r\nWeapon set for this install: "+weaponSets[0].Title+". This replaces any previously installed weapon set.";
+        if(weaponSets.Length==1&&CampaignBuild(weaponSets[0])&&packs.Any(m=>Intake.TextureOverhaul(m.Entries.Keys)))
+            summary+="\r\nCampaign scripts and events stay in place. High-resolution textures apply to compatible assets. Selected squad models take priority over campaign outfits.";
+        else if(weaponSets.Length==1&&!weaponSets[0].Active)summary+="\r\nWeapon set for this install: "+weaponSets[0].Title+". This replaces any previously installed weapon set.";
         if(mixed.Length==1&&weaponSets.Length==1)summary+="\r\nThe separate weapon pack takes priority over bundled weapons. Shared packages will be checked against the original game.";
         bool labels=items.Any(m=>m.Entries.ContainsKey("Localization/INT/SRGame.int") || (m.Recipe!=null && m.Recipe.Ops[3]!="0"));
         var paths=items.SelectMany(m=>m.Entries.Keys).ToArray();
@@ -1353,6 +1370,15 @@ namespace LineLoader {
         var known=items.Where(x=>x.Recipe!=null).ToArray();
         var models=full?items.Where(Squad).ToArray():new Item[0];
         bool textures=items.Any(m=>m.Full&&Intake.TextureOverhaul(m.Entries.Keys));
+        var campaign=textures?weapons.SingleOrDefault(CampaignBuild):null;
+        string originalWeaponHud=null,originalWeaponText=null;
+        if(campaign!=null){
+            status("Preparing campaign scripts and events");
+            string folder=Path.Combine(root,"Campaign");
+            ExtractItem(campaign,folder,status);
+            originalWeaponHud=Digest(Path.Combine(folder,"SRGame",HudPath));
+            originalWeaponText=Digest(Path.Combine(folder,"SRGame","Localization","INT","SRGame.int"));
+        }
         var extras=full?items.Where(m=>OverhaulCore(m)||(textures&&m.Hash==MyMix)).ToArray():new Item[0];
         bool withLanguage=items.Any(x=>x.Translation)&&items.Any(x=>!x.Translation&&x.Entries.ContainsKey("CookedPCConsole/SRGame.upk")&&x.Entries.ContainsKey("Localization/INT/SRGame.int"));
         foreach(Item m in items) {
@@ -1406,16 +1432,16 @@ namespace LineLoader {
             Overlay(donor,choices,new HashSet<string>(CI),status,sources);
             squadMode=models.Any(m=>m.Recipe==null)?"import":models.Any(ReplacesCap)?"lugo":"look";
         }
-        if(models.Length>0||extras.Length>0){
+        if(models.Length>0||extras.Length>0||campaign!=null){
             try{
                 if(textures||extras.Length!=0){
                     status("Checking overhaul, camera settings and Lugo's headgear");
                     ReportTool(status,"Overhaul","texture_layers.py",root,squadMode,
                         extras.Any(m=>m.Hash==MyMix)?"1":"0",extras.Any(m=>m.Hash==Fps90)?"1":"0",
-                        extras.Any(m=>m.Hash==VolumeFive)?"1":"0",textures?"textures":"overhaul");
+                        extras.Any(m=>m.Hash==VolumeFive)?"1":"0",campaign!=null?"campaign":textures?"textures":"overhaul");
                 }else ReportTool(status,"Squad","squad_layers.py",root,squadMode);
             }catch(InvalidDataException e){
-                throw Conflict(e.Message,items.Where(m=>m.Full||models.Contains(m)||extras.Contains(m)),e);
+                throw Conflict(e.Message,items.Where(m=>m.Full||m==campaign||models.Contains(m)||extras.Contains(m)),e);
             }
         }
         if(full)foreach(var model in items.Where(ModelLayer).OrderBy(m=>m.Hash==Trio)){
@@ -1427,8 +1453,7 @@ namespace LineLoader {
                 throw Conflict(e.Message,items.Where(m=>m.Full||m==model),e);
             }
         }
-        string originalWeaponHud=null,originalWeaponText=null;
-        foreach(var pack in weapons){
+        foreach(var pack in weapons.Where(m=>m!=campaign)){
             string slot=pack.Bundle?"Bundle":"Weapons";
             string donor=Path.Combine(root,slot);
             status("Preparing "+pack.Title+" over the selected overhaul");
@@ -1507,7 +1532,9 @@ namespace LineLoader {
                 if(Digest(Path.Combine(mpRoot,"SRGame","Config",pair.Key))!=pair.Value)
                     throw new InvalidDataException("Multiplayer gun settings did not verify: "+pair.Key);
         }
-        if(mp||weapons.Length!=0){
+        // A campaign host already owns its weapon classes. Only a separate donor
+        // needs the MP Guns Regular asset and configuration checks.
+        if(mp||weapons.Any(m=>m!=campaign)){
             try{
                 if(full)status("Combining overhaul settings and selected weapon changes");
                 DataTool("ini_merge.py",full?"--overhaul":"--mp",root);

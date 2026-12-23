@@ -260,11 +260,44 @@ def pause_layout(donor, stock):
             "Additional edits in the pause audio package cannot be safely renumbered.")
 
 
-def pause_refs(host, donor, stock):
+def pause_names(host, donor, stock):
+    """Reuse only the verified cooked-property name common to both audio banks."""
+    from upk import fstring
+    require(tuple(donor.names[stock.namecount:]) == PAUSE_NAMES, 'Different pause resource names.')
+    existing = {name.casefold() for name in host.names}
+    table = bytearray()
+    refs = {}
+    added = []
+    pos = stock.impoff
+    for index, name in enumerate(PAUSE_NAMES, stock.namecount):
+        text, end = fstring(donor.data, pos)
+        end += 8
+        require(text == name and end <= donor.impoff, 'Invalid pause name table.')
+        row = donor.data[pos:end]
+        pos = end
+        if name.casefold() not in existing:
+            refs[index] = host.namecount + len(added)
+            table += row
+            added.append(name)
+            continue
+        require(name == 'm_isCooked' and host.names.count(name) == 1 and
+                sum(n.casefold() == name.casefold() for n in host.names) == 1,
+                'These packages introduce duplicate object names.')
+        ref = host.names.index(name)
+        start = stock.impoff
+        require(ref >= stock.namecount, 'Unexpected cooked property index.')
+        for _ in range(stock.namecount, ref):
+            start = fstring(host.data, start)[1] + 8
+        require(host.data[start:start+len(row)] == row, 'Different cooked property flags.')
+        refs[index] = ref
+    require(pos == donor.impoff, 'Unexpected trailing pause names.')
+    return table, refs, added
+
+
+def pause_refs(host, donor, stock, names):
     """Return explicit patches for the two retail edits and the six new objects."""
     pause_layout(donor, stock)
     shift = host.expcount-stock.expcount
-    names = host.namecount-stock.namecount
     patches = {}
 
     def fields(i, old, delta, offsets):
@@ -275,19 +308,20 @@ def pause_refs(host, donor, stock):
     fields(13922, 80214, shift, [16])
     fields(13927, 80214, shift, [262, 275, 287, 372, 395, 424, 446, 533, 571, 580, 601, 622, 642])
     fields(13927, 80212, shift, [304, 556])
-    fields(80209, 48055, names, [4])    # FEV cooked property tag
-    fields(80211, 48054, names, [56])   # Cue's FEV file name
+    fields(80209, 48055, names[48055]-48055, [4])    # FEV cooked property tag
+    fields(80211, 48054, names[48054]-48054, [56])   # Cue's FEV file name
     fields(80211, 80210, shift, [28])
     fields(80211, 80211, shift, [92])
     fields(80211, 80213, shift, [120])
-    fields(80212, 48058, names, [107])  # Sound node property tag
+    fields(80212, 48058, names[48058]-48058, [107])  # Sound node property tag
     return patches
 
 
 def verify_pause(result, host, donor, stock, patches):
     first = host.expcount
-    require(result.names == host.names+list(PAUSE_NAMES) and result.imports == host.imports and
-            result.hdrsize-host.hdrsize == donor.hdrsize-stock.hdrsize and
+    table, _, added = pause_names(host, donor, stock)
+    require(result.names == host.names+added and result.imports == host.imports and
+            result.hdrsize-host.hdrsize == donor.hdrsize-stock.hdrsize-(donor.impoff-stock.impoff)+len(table) and
             not any(result.data[result.depoff:result.hdrsize]), "Unexpected pause table size.")
     for i in (*PAUSE_EDITS, *range(stock.expcount, donor.expcount)):
         j = i if i < stock.expcount else first+(i-stock.expcount)
@@ -354,12 +388,17 @@ def extend(host, donor, stock, kind, name):
     padding = mission_padding(host, stock)
     assert not any(donor.data[donor.depoff:donor.hdrsize])
     names = donor.data[stock.impoff:donor.impoff]
-    require(not set(s.casefold() for s in donor.names[stock.namecount:]).intersection(
-            s.casefold() for s in host.names), "These packages introduce duplicate object names.")
+    added_names = donor.namecount-stock.namecount
+    if kind == "pause":
+        names, name_refs, appended = pause_names(host, donor, stock)
+        added_names = len(appended)
+    else:
+        require(not set(s.casefold() for s in donor.names[stock.namecount:]).intersection(
+                s.casefold() for s in host.names), "These packages introduce duplicate object names.")
     require(struct.unpack_from("<4i", host.data, host.flags_pos+32) == (host.hdrsize, 0, 0, 0),
             "Unexpected generation table in "+name)
     shift = host.expcount-old
-    patches = pause_refs(host, donor, stock) if kind == "pause" else {}
+    patches = pause_refs(host, donor, stock, name_refs) if kind == "pause" else {}
     extra = bytearray()
     rows = {}
     for i in range(old, donor.expcount):
@@ -369,7 +408,7 @@ def extend(host, donor, stock, kind, name):
         assert read_int(e, 0) <= old and read_int(e, 20) <= old
         if kind == "pause":
             if read_int(e, 12) >= stock.namecount:
-                put(e, 12, read_int(e, 12) + host.namecount-stock.namecount)
+                put(e, 12, name_refs[read_int(e, 12)])
             if read_int(e, 8) > old:
                 put(e, 8, read_int(e, 8)+shift)
         if kind == "glyphs":
@@ -389,9 +428,9 @@ def extend(host, donor, stock, kind, name):
     pf = host.flags_pos
     assert len(buf) == len(host.data) and read_int(buf, pf+64) == 1
     struct.pack_into("<2i", buf, pf+68, host.expcount, host.namecount)
-    for at, delta in ((8, inc), (pf+4, donor.namecount-stock.namecount), (pf+12, count),
+    for at, delta in ((8, inc), (pf+4, added_names), (pf+12, count),
                       (pf+16, len(names)), (pf+24, len(names)), (pf+28, len(names)+len(extra)),
-                      (pf+32, inc), (pf+68, count), (pf+72, donor.namecount-stock.namecount)):
+                      (pf+32, inc), (pf+68, count), (pf+72, added_names)):
         put(buf, at, read_int(buf, at)+delta)
     for i, e in enumerate(host.exports):
         if e["size"] and e["off"] < host.hdrsize+inc:
@@ -537,7 +576,7 @@ def merge(stock, packages, output, name, *, overhaul=None):
         check_overhaul(host, stock)
         if name.casefold() == "srgame.upk":
             normalize_beta(host, stock)
-        if overhaul == "base textures":
+        if overhaul in ("base textures", "campaign textures"):
             check_overhaul(donor, stock)
             require(not appendix(donor, stock), "The second base package adds objects.")
         else:
@@ -600,13 +639,18 @@ def merge(stock, packages, output, name, *, overhaul=None):
                 rebased = kinds and donor is kinds[0][0] and i in patches
                 typ = stock.class_name(stock.exports[i]) if overhaul else None
                 key = stock.full_name(i+1).upper() if overhaul else None
-                if overhaul == "base textures":
+                if overhaul in ("base textures", "campaign textures"):
                     require(typ == "Texture2D", "The duplicate base package also changes "+key)
+                    # Keep the gameplay build's fitted squad textures with its
+                    # meshes. A selected squad replaces that art in the next pass.
+                    if (overhaul == "campaign textures" and key.startswith("CH_PLAYER_")
+                            and not same(host, stock, i)):
+                        continue
                 if overhaul == "armour" and typ in ("YSeqAct_AIFactory", "StaticMeshComponent",
                                                      "YStaticMeshComponent", "YPawn_Lugo"):
                     # Rebuild the cap adjustment from the host after the armour.
                     continue
-                asset = (overhaul and overhaul != "base textures" and
+                asset = (overhaul and overhaul not in ("base textures", "campaign textures") and
                          _weapon_asset(key, typ, overhaul != "weapon"))
                 if overhaul == "enemies":
                     asset = typ in ("SkeletalMesh", "StaticMesh", "Texture2D")

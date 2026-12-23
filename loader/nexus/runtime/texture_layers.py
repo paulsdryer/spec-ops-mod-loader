@@ -45,7 +45,7 @@ def validate_host(host, retail):
     require(changed or head == original, 'A new package GUID has no matching texture changes.')
 
 
-def soundtrack(root, cooked, verified):
+def soundtrack(root, cooked, verified, campaign_files=None):
     # My Mix adds sequence objects and pause script exports. They must retain
     # their indices. Transplant only verified texture exports onto those tables.
     folder = root/'Soundtrack'/game.DLC
@@ -54,6 +54,20 @@ def soundtrack(root, cooked, verified):
             'Incomplete or duplicate soundtrack packages.')
     for n, src in enumerate(files, 1):
         private(src, root)
+        if campaign_files and src.name.casefold() in campaign_files:
+            # Merge music into the gameplay package before applying any HD art.
+            # This also handles shared radio packages that have no HD version.
+            target = campaign_files[src.name.casefold()]
+            private(target, root)
+            try:
+                retail = squad.stock.stock(src.name)
+                with tempfile.TemporaryDirectory(dir=root, prefix='music-') as tmp:
+                    out = Path(tmp)/src.name
+                    merge(retail, [squad.read(target), squad.read(src)], out, src.name)
+                    os.replace(out, target)
+            except Exception as exc:
+                raise ValueError(src.name+' - '+(str(exc) or 'Cannot merge campaign audio.')) from exc
+            continue
         dst = cooked/src.name
         if not dst.exists():
             require(src.name.casefold() != 'srgame.upk', 'Missing texture core.')
@@ -79,6 +93,54 @@ def soundtrack(root, cooked, verified):
             raise ValueError(src.name+' - '+(str(exc) or 'Cannot merge music and textures.')) from exc
 
 
+def campaign(root, cooked, verified):
+    """Use the extended gameplay tables as the host. Never renumber mission scripts."""
+    source = root/'Campaign'/'SRGame'
+    base = root/'SRGame'
+    files = sorted(p for p in source.rglob('*') if p.is_file())
+    seen = set()
+    require(files and (source/'CookedPCConsole/SRGame.upk').is_file(),
+            'Missing campaign core.')
+    for n, src in enumerate(files, 1):
+        private(src, root)
+        rel = src.relative_to(source)
+        key = src.name.casefold()
+        require(key not in seen, 'Duplicate campaign file '+src.name)
+        seen.add(key)
+        if rel.as_posix().casefold() == 'localization/int/srgame.int':
+            require(not (base/rel).exists(), 'Both layers supply campaign text.')
+            (base/rel).parent.mkdir(exist_ok=True, parents=True)
+            os.rename(src, base/rel)
+            continue
+        require(src.suffix.casefold() == '.upk' and
+                rel.as_posix().lower().startswith(('cookedpcconsole/', 'dlc/pcconsole/dlc1/')),
+                'Unexpected campaign file '+src.name)
+        target = cooked/src.name
+        if not target.exists():
+            require(key != 'srgame.upk', 'Missing texture core.')
+            target = base/rel
+            require(target.resolve() == target and not target.exists(),
+                    'Duplicate campaign destination '+src.name)
+            target.parent.mkdir(exist_ok=True, parents=True)
+            os.rename(src, target)
+            continue
+        private(target, root)
+        print('PROGRESS', n, len(files), src.name, flush=True)
+        try:
+            retail = squad.stock.stock(src.name)
+            textures = squad.read(target)
+            validate_host(textures, retail)
+            gameplay = squad.read(src)
+            with tempfile.TemporaryDirectory(dir=root, prefix='campaign-') as tmp:
+                output = Path(tmp)/src.name
+                merge(retail, [gameplay, textures], output, src.name, overhaul='campaign textures')
+                verified[key] = game.sha(output)
+                os.replace(output, target)
+            del gameplay, textures, retail
+        except Exception as exc:
+            raise ValueError(src.name+' - '+(str(exc) or 'Could not combine campaign textures.')) from exc
+
+
 def _overhaul_core(host, base):
     check_overhaul(host, base)
     # Repair Beta 6's 159 shifted bulk positions before preserving the host.
@@ -91,7 +153,7 @@ def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
     require(root.resolve(strict=True) == root and STAGING in root.parents and
             mode in ('look', 'lugo', 'import', 'none') and
             all(flag in ('0', '1') for flag in (mix, fps, hat)) and
-            kind in ('textures', 'overhaul') and (kind == 'textures' or mix == '0'),
+            kind in ('textures', 'overhaul', 'campaign') and (kind != 'overhaul' or mix == '0'),
             'Expected a private overhaul stage.')
     cooked = root/game.COOK
     verified = {}
@@ -105,7 +167,15 @@ def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
             check_tables(host, base, overhaul_host=True)
 
     if mix == '1':
-        soundtrack(root, cooked, verified)
+        shared = {}
+        if kind == 'campaign':
+            for path in (root/'Campaign/SRGame').rglob('*.upk'):
+                key = path.name.casefold()
+                require(key not in shared, 'Duplicate campaign file '+path.name)
+                shared[key] = path
+        soundtrack(root, cooked, verified, shared)
+    if kind == 'campaign':
+        campaign(root, cooked, verified)
     core = cooked/'SRGame.upk'
     donors = []
     for enabled, folder, digest in ((fps, 'Camera', core_addons.FPS),
@@ -120,7 +190,7 @@ def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
         require(core.is_file(), 'Missing overhaul SRGame.upk.')
         # Merge once, verifying every unaffected export before replacing the stage.
         core_addons.apply(root, donors, False, False,
-                          validate_host=check_host if kind == 'textures' else _overhaul_core)
+                          validate_host=_overhaul_core if kind == 'overhaul' else check_host)
         verified['srgame.upk'] = game.sha(core)
     if mode == 'none':
         return

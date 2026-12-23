@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.20
+Spec Ops: The Line for Windows  |  Version 1.0.21
 
 INSTALL
 
@@ -116,6 +116,11 @@ compatible changes into a single core and keeps separate music maps in DLC1.
 Beta Reclamation 6 and High Resolution Textures 0.8.9 can each use FPS
 V10 FOV90 and No Hat for Lugo (SRGame), separately or together. Choose
 the No Hat variant from Squad Replacements Vol 5. Use the original archives.
+
+Field Conditions campaign packs with High Resolution Textures 0.8.9
+keep their gameplay and mission events. Selected squad models take
+priority over the campaign's outfits. Other compatible textures stay
+in place. Use one campaign build at a time. These packs include weapons.
 
 High Resolution Textures 0.8.9 also supports My mix and FPS V10 FOV90
 together. Use the original archives. Shared missions keep their music
