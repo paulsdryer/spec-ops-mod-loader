@@ -1,14 +1,14 @@
-# Spec Ops Mod Loader 1.0.16
+# Spec Ops Mod Loader 1.0.18
 
 Source for moderator review of [Nexus Mods entry 72](https://www.nexusmods.com/specopstheline/mods/72?tab=files). See [BUILD.md](BUILD.md) to compile and compare against the release. The game is unnecessary for those checks.
 
-## Changes in 1.0.16
+## Changes in 1.0.18
 
-- If installation records are busy at startup, adding or checking a mod now keeps your existing selections when you refresh after the lock clears.
-- A replacement weapon pack or outfit you chose during the wait takes priority over the old choice. Other active mods stay checked.
-- Unchecking a mod or using Unselect all during the wait is respected. The loader still asks you to review changed files.
+- Loose files beside the choices inside Variants now install with the selected option, even when Shared is outside Variants.
+- A Game folder around the entire archive no longer makes the loader reject valid variants as duplicate files.
+- When Game is beside the choices, it still supplies common files. The selected option takes priority over shared copies. Conflicting copies within one option still require review.
 
-The launcher and player guide changed. All 579 runtime files match 1.0.15.
+The launcher and player guide changed. All 579 runtime files match 1.0.17.
 
 ## Existing package support
 
@@ -20,7 +20,7 @@ The loader recognizes additional whole-squad Rangers and Ready or Not archives. 
 
 ## Contents
 
-- `loader/nexus/` contains the Windows Forms application, catalog, player guide and release build script. The generated assembly version is 1.0.16.0.
+- `loader/nexus/` contains the Windows Forms application, catalog, player guide and release build script. The generated assembly version is 1.0.18.0.
 - `loader/nexus/runtime/` contains the 29 Python modules and the retail package list. The distribution ships these modules as plain source.
 - `loader/extensions/Supported.tsv`, `loader/Known.txt`, `labels/current/Changes.tsv` and `selector/Squad.ico` supply the other compiler resources.
 - `build.py` and `verify.py` are review utilities added for this source package. `SHA256SUMS.txt` lists the SHA-256 of every file inside the original local release ZIP.

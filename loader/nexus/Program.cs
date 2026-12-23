@@ -714,7 +714,12 @@ namespace LineLoader {
                         bool guns=variant==Intake.StandardWeapons||variant==Intake.TurretWeapons||Intake.Difficulty(variant);
                         string label=guns?System.Text.RegularExpressions.Regex.Replace(title.Split(new[]{" 20"},StringSplitOptions.None)[0].Replace("_"," "),@"-\d+(?:-\d+){2,}(?: \(\d+\))?$","")+"   /   "+variant:variant;
                         bool mini=Intake.CampaignOption(variant);
-                        rows.Add(new Item{Path=p,Key=key,Variant=variant,PreviewHash=previewHash,PreviewStamp=item.PreviewStamp,Title=label,WeaponSet=item.WeaponSet,Targets=variantTargets[variant],Detail=mini?"Campaign Mini-Mods    ·    "+(variant==Intake.CampaignAll?"Entire collection":"Select individually"):(guns?variant:title.Replace("_"," "))+"    ·    "+kind+"    ·    Select a variant",Active=prior.Contains(key)});
+                        var selected=variantTargets[variant];
+                        bool isFull=Intake.Overhaul(selected);
+                        bool weapons=!isFull&&Intake.WeaponSet(selected);
+                        bool bundled=weapons&&MixedSquad(selected);
+                        bool hasSquad=isFull||bundled||SkinMaps(selected)||SquadWithCore(selected);
+                        rows.Add(new Item{Path=p,Key=key,Variant=variant,PreviewHash=previewHash,PreviewStamp=item.PreviewStamp,Title=label,WeaponSet=weapons,Full=isFull,Bundle=bundled,IncludesSquad=hasSquad,Targets=selected,Detail=mini?"Campaign Mini-Mods    ·    "+(variant==Intake.CampaignAll?"Entire collection":"Select individually"):(guns?variant:title.Replace("_"," "))+"    ·    "+kind+"    ·    Select a variant",Active=prior.Contains(key)});
                     }
                     continue;
                 }

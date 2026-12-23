@@ -40,8 +40,8 @@ def stage():
 [assembly: AssemblyTitle("Spec Ops Mod Loader")]
 [assembly: AssemblyProduct("Spec Ops Mod Loader")]
 [assembly: AssemblyDescription("Local mod manager for Spec Ops: The Line")]
-[assembly: AssemblyVersion("1.0.16.0")]
-[assembly: AssemblyFileVersion("1.0.16.0")]
+[assembly: AssemblyVersion("1.0.18.0")]
+[assembly: AssemblyFileVersion("1.0.18.0")]
 ''')
     csc=Path('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe')
     subprocess.run([str(csc),'/nologo','/optimize+','/platform:anycpu','/target:winexe','/r:System.dll','/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.IO.Compression.dll','/resource:../extensions/Supported.tsv,Supported','/resource:Catalog.tsv,Catalog','/resource:../Known.txt,Known','/resource:../../labels/current/Changes.tsv,Labels','/resource:Runtime.sha256,RuntimeHashes','/win32icon:../../selector/Squad.ico','/out:'+str(out/exe),'Version.cs','Program.cs','Engine.cs','Extras.cs','LoaderUI.cs','Intake.cs','Shade.cs','RuntimeIntegrity.cs'],cwd=D,check=True)

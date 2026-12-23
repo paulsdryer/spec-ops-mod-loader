@@ -1,4 +1,4 @@
-eae69e695bea27c898d8c03787f9abe855168374b19407f2b1b71e8626e49c7c  README - Spec Ops Mod Loader.txt
+0a3a380ec1cf23d9cf7c13a6f4e14019e2f75d6f753a92dd8d8a9c798e6bfb18  README - Spec Ops Mod Loader.txt
 62bec384df47b0328307db41455ff6ea2559e5546b394ac69148561b21703120  SOTL Loader/Python/LICENSE.txt
 330ee92b71dafba98ff4ad0c144435f5446cc14db8235a9e6f83a6274b358056  SOTL Loader/Python/Lib/__future__.pyc
 a5a43b8367685904e46500ab98ff11f33f198bbb24eb98d78a3d6dab5db6ecef  SOTL Loader/Python/Lib/__hello__.pyc
@@ -578,4 +578,4 @@ ff4ccf796dd644d2b3c8851c7aae5455022a0c384995e23f62c8fbf76ec32dc1  SOTL Loader/To
 5f1321e83fad598e62a2397ad727508f5363f0985b7b76d4f10975a120e7cdd5  SOTL Loader/Tools/texture_ids.py
 24b400a1836141752ff60a559fdc650021ad7bde4b4c22db65b21c21ce233ba8  SOTL Loader/Tools/texture_layers.py
 065c54a0a0bc44135dc5360e2e4af9ebabd4b82fa2b7a5d9ac4345545164225e  SOTL Loader/Tools/upk.py
-1739d67d2d3676cae9d8882916264164ae2ee13e10985b587910b50bf246676d  Spec Ops Mod Loader.exe
+a01e54581e3aab5ab230341e7a1bd63c19a626b6f3c03c90cef77352ca256b6f  Spec Ops Mod Loader.exe

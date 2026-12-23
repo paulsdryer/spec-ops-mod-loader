@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.16
+Spec Ops: The Line for Windows  |  Version 1.0.18
 
 INSTALL
 
@@ -35,6 +35,22 @@ USE
 Drag a mod onto the window or use Add files or Add folder. You can also put
 mod archives in a Mods folder beside the EXE and click Refresh. A new library
 starts empty. Download your mods separately and keep their files available.
+
+For a mod with variant folders, choose one option. For example, choosing
+Black in a ZIP with Black, Tan and Shared installs Black and Shared.
+Loose files beside the choices are included too. The selected option wins
+when it replaces a shared file. Select another option to switch. Reinstall
+the selection once to apply the change to a previously installed mod.
+
+Pack authors can use Shared, Shared Files, Common, Common Files, Base Files
+or Required Files alongside the choices. An outer folder is fine. Without
+a shared folder, separate folders that target different files stay together.
+Keep just one copy per destination within each option and the shared files.
+
+A Game folder can wrap the whole archive. For example, a ZIP can contain
+Game/Variants/Black, Game/Variants/Tan and Game/Shared. If you select Tan,
+the loader includes Game/Shared and loose files directly in Game/Variants.
+You do not need to select a separate entry for those files.
 
 If an import is marked Unavailable, reconnect its drive or return the file
 to its original location, then click Refresh. To remove an inactive entry,

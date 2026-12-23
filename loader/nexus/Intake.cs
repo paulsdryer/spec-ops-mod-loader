@@ -428,6 +428,14 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                     && Cooked("CookedPCConsole/"+known) ? "CookedPCConsole/"+known : Dlc+known;
                 return e;
             }
+            static string Destination(Entry e,bool weapons){
+                if(!weapons || !e.Target.StartsWith(Dlc,StringComparison.Ordinal))return e.Target;
+                string leaf=Path.GetFileName(e.Target);
+                if(CI.Equals(leaf,"SRGame.upk")||CI.Equals(leaf,"Startup_INT.upk")||
+                   (!Coop(e.Target)&&!e.Name.Replace('\\','/').Split('/').Any(s=>CI.Equals(s,"DLC1"))
+                    && Cooked("CookedPCConsole/"+leaf)))return "CookedPCConsole/"+leaf;
+                return e.Target;
+            }
             internal void Select(string variant, List<string> choices)
             {
                 if(Files.Any(e=>e.Campaign||e.Companion!=null)){
@@ -436,24 +444,31 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                 }
                 var cameras=Files.Where(e=>e.Fps!=null).ToArray();
                 if(cameras.Length>0){
-                    Check(!Files.Any(e=>e.Target!=null&&e.Fps==null),
-                        "Select the first-person camera packages separately from other mods.");
+                    var common=Files.Where(e=>e.Target!=null&&e.Fps==null).ToArray();
+                    if(common.Length>0){
+                        ClassifyFolders(Files.Where(e=>e.Target!=null).ToArray());
+                        Check(common.All(e=>e.Group=="")&&common.All(e=>!CI.Equals(e.Target,cameras[0].Target)),
+                              "Keep only shared files alongside the first-person camera choices.");
+                        Check((long)cameras.Length*common.Length<=1000000,"Too many shared camera files to preview.");
+                    }
                     Check(cameras.Select(e=>e.Fps).Distinct(CI).Count()==cameras.Length,
                         "Choose a folder with only one copy of each first-person camera setting.");
                     if(choices!=null){
                         var preview=choices as Preview;
-                        if(preview!=null)preview.Paths=new[]{cameras[0].Target};
+                        if(preview!=null)preview.Paths=Resolve(common,new[]{cameras[0]}).Values.ToArray();
                         if(cameras.Length>1)foreach(var camera in cameras){
                             choices.Add(camera.Fps);
-                            if(preview!=null)preview.Record(camera.Fps,new[]{camera});
+                            if(preview!=null)preview.ByVariant.Add(camera.Fps,preview.Paths);
                         }
                         return;
                     }
                     if(cameras.Length==1&&variant==null)variant=cameras[0].Fps;
-                    Check(cameras.Any(e=>e.Fps==variant),"Choose one available first-person field of view.");
-                    foreach(var camera in cameras){
-                        if(camera.Fps==variant)Map.Add(camera.Target,camera.Name);
-                        else camera.Target=null;
+                    var selected=cameras.SingleOrDefault(e=>e.Fps==variant);
+                    Check(selected!=null,"Choose one available first-person field of view.");
+                    foreach(var camera in cameras)if(camera!=selected)camera.Target=null;
+                    foreach(var pair in Resolve(common,new[]{selected})){
+                        pair.Key.Target=pair.Value;
+                        Map.Add(pair.Value,pair.Key.Name);
                     }
                     return;
                 }
@@ -464,17 +479,9 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                 bool weaponSet=WeaponSet(targetsInArchive);
                 // An old weapon ZIP may explicitly put its startup packages in
                 // DLC1. A music-only override lacks the weapon set signatures.
-                if(weaponSet){
-                    foreach(var e in Files){
-                        if(e.Target==null || !e.Target.StartsWith(Dlc,StringComparison.Ordinal))continue;
-                        string leaf=Path.GetFileName(e.Target);
-                        if(CI.Equals(leaf,"SRGame.upk")||CI.Equals(leaf,"Startup_INT.upk"))
-                            e.Target="CookedPCConsole/"+leaf;
-                        else if(!Coop(e.Target)&&!e.Name.Replace('\\','/').Split('/').Any(s=>CI.Equals(s,"DLC1"))
-                                && Cooked("CookedPCConsole/"+leaf))
-                            e.Target="CookedPCConsole/"+leaf;
-                    }
-                }
+                bool special=Files.Any(e=>e.DifficultyOption!=null || e.Turret);
+                if(special && weaponSet)
+                    foreach(var e in Files)if(e.Target!=null)e.Target=Destination(e,true);
                 if(choices is Preview){
                     var preview=(Preview)choices;
                     preview.Paths=Files.Where(e=>e.Target!=null).Select(e=>e.Target).ToArray();
@@ -496,21 +503,9 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                     }
                     variant=null;
                 }
-                // Discover alternatives only when their game destinations collide.
-                // All path, link, type and size checks run before making a choice.
-                var groups = new SortedSet<string>(CI);
-                var targets = new HashSet<string>(CI);
-                var groupTargets = new HashSet<string>(CI);
-                bool conflict = false;
-                foreach (var e in Files) if (e.Target != null)
-                {
-                    groups.Add(e.Group);
-                    Check(groupTargets.Add(e.Group + "/" + e.Target),
-                          "Multiple files replace " + Path.GetFileName(e.Target) + " within the same folder. Choose a single mod.");
-                    if (!targets.Add(e.Target)) conflict = true;
-                }
-                if (conflict)
-                    Check(!groups.Contains(""), "This mod mixes conflicting root files and folders. Choose a single mod folder.");
+                var eligible=Files.Where(e=>e.Target!=null).ToArray();
+                var targets=new HashSet<string>(eligible.Select(e=>e.Target),CI);
+                bool conflict=targets.Count!=eligible.Length;
                 if(!conflict && Files.Any(e=>e.Turret) && targets.Contains("CookedPCConsole/SRGame.upk")){
                     if(choices!=null){
                         choices.Add(StandardWeapons);choices.Add(TurretWeapons);
@@ -525,25 +520,97 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                     if(variant!=TurretWeapons)foreach(var e in Files)if(e.Turret)e.Target=null;
                     variant=null;
                 }
-                if (choices != null)
-                {
-                    if (conflict){
-                        choices.AddRange(groups);
-                        var preview=choices as Preview;
-                        if(preview!=null)foreach(var group in Files.Where(e=>e.Target!=null).GroupBy(e=>e.Group,CI))
-                            preview.Record(group.Key,group);
+                SelectFolders(variant,choices);
+            }
+
+            static readonly HashSet<string> SharedNames=new HashSet<string>(new[]{
+                "Shared","Shared Files","Common","Common Files","Base Files","Required Files"
+            },CI);
+            static readonly HashSet<string> Layout=new HashSet<string>(new[]{
+                "SRGame","Engine","DLC","PCConsole","DLC1","CookedPCConsole","Config",
+                "Documents","My Games","Generated","Localization","Binaries","Movies",
+                "Win32","reshade-shaders","Splash","Game"
+            },CI);
+
+            // Compare destinations after routing each option. A standalone skin
+            // must not inherit a sibling weapon set's startup package routing.
+            static Dictionary<Entry,string> Resolve(Entry[] common,Entry[] option){
+                bool weapons=WeaponSet(common.Concat(option).Select(e=>e.Target));
+                var result=new Dictionary<Entry,string>();
+                var used=new HashSet<string>(CI);
+                foreach(var layer in new[]{option,common}){
+                    var local=new HashSet<string>(CI);
+                    foreach(var e in layer){
+                        string target=Destination(e,weapons);
+                        Check(local.Add(target),"Multiple files replace "+Path.GetFileName(target)+
+                            " in the same variant or shared files. Choose a single copy.");
+                        if(used.Add(target))result.Add(e,target);
                     }
-                    return;
                 }
-                bool selected = !String.IsNullOrEmpty(variant);
-                Check(selected || !conflict, "Multiple files replace the same package. Choose just one variant.");
-                Check(!selected || (conflict && groups.Contains(variant)), "The selected variant is unavailable. Add the mod again.");
-                foreach (var e in Files) if (e.Target != null)
-                {
-                    // Keep the original stream order for solid archives. Unselected
-                    // entries are still consumed and CRC checked but never staged.
-                    if (selected && !CI.Equals(e.Group,variant)) e.Target = null;
-                    else Map.Add(e.Target,e.Name);
+                return result;
+            }
+
+            static bool ClassifyFolders(Entry[] active){
+                var paths=active.Select(e=>e.Name.Replace('\\','/').Split('/')).ToArray();
+                int depth=0;
+                // Game can wrap an entire download. Beside variant folders it
+                // still identifies the shared game files.
+                while(paths.Length>0 && paths.All(p=>p.Length>depth+1 && CI.Equals(p[depth],paths[0][depth]))
+                      && (!Layout.Contains(paths[0][depth]) || CI.Equals(paths[0][depth],"Game"))
+                      && !SharedNames.Contains(paths[0][depth]))depth++;
+                bool explicitShared=false;
+                for(int i=0;i<paths.Length;i++){
+                    string[] p=paths[i];
+                    string group=p.Length>depth+1?p[depth]:"";
+                    // A loose file beside Variants/Black and Variants/Tan
+                    // belongs to both, even when Shared is outside Variants.
+                    if(CI.Equals(group,"Variants"))group=p.Length>depth+2?p[depth+1]:"";
+                    if(SharedNames.Contains(group))explicitShared=true;
+                    active[i].Group=SharedNames.Contains(group)||Layout.Contains(group)?"":group;
+                }
+                return explicitShared;
+            }
+
+            void SelectFolders(string variant,List<string> choices){
+                var active=Files.Where(e=>e.Target!=null).ToArray();
+                bool explicitShared=ClassifyFolders(active);
+                var common=active.Where(e=>e.Group=="").ToArray();
+                var groups=active.Where(e=>e.Group!="").GroupBy(e=>e.Group,CI)
+                    .ToDictionary(g=>g.Key,g=>g.ToArray(),CI);
+                bool alternatives=groups.Count>=2 && (explicitShared ||
+                    active.Select(e=>e.Target).Distinct(CI).Count()!=active.Length);
+                Dictionary<Entry,string> kept;
+                var preview=choices as Preview;
+                if(alternatives){
+                    Check((long)common.Length*groups.Count<=1000000,
+                          "Too many shared files and variants to preview. Split the archive into smaller groups.");
+                    if(choices!=null){
+                        foreach(var name in groups.Keys.OrderBy(k=>k,CI)){
+                            var resolved=Resolve(common,groups[name]);
+                            choices.Add(name);
+                            if(preview!=null)preview.ByVariant.Add(name,resolved.Values.ToArray());
+                        }
+                        return;
+                    }
+                    Check(!String.IsNullOrEmpty(variant),"Choose one variant of this mod.");
+                    Check(groups.ContainsKey(variant),"The selected variant is unavailable. Add the mod again.");
+                    kept=Resolve(common,groups[variant]);
+                }else{
+                    Check(String.IsNullOrEmpty(variant),"The selected variant is unavailable. Add the mod again.");
+                    kept=explicitShared && groups.Count==1?Resolve(common,groups.Values.First()):Resolve(active,new Entry[0]);
+                    if(preview!=null){
+                        preview.Paths=kept.Values.ToArray();
+                        preview.WeaponSet=WeaponSet(preview.Paths);
+                        preview.Full=Overhaul(preview.Paths);
+                    }
+                    if(choices!=null)return;
+                }
+                // Preserve stream order for solid archives. Unselected entries still
+                // pass archive validation but are never written to staging.
+                foreach(var e in active){
+                    string target;
+                    if(!kept.TryGetValue(e,out target))e.Target=null;
+                    else{e.Target=target;Map.Add(target,e.Name);}
                 }
             }
             // Campaign collections are independent add-ons even when there are

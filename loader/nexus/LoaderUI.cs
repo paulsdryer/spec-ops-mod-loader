@@ -134,9 +134,9 @@ namespace LineLoader {
                 if(replaced.Count==1)notice="Changed outfits. Unchecked "+replaced[0]+".";
                 if(replaced.Count>1)notice="Changed outfits. Unchecked "+replaced.Count+" overlapping looks.";
             }
-            if(Intake.FpsOption(item.Variant)){
+            if(item.Variant!=null&&!Intake.CampaignOption(item.Variant)){
                 foreach(var other in rows)
-                    if(Intake.FpsOption(other.Variant)&&String.Equals(item.Path,other.Path,StringComparison.OrdinalIgnoreCase))
+                    if(other.Variant!=null&&!Intake.CampaignOption(other.Variant)&&String.Equals(item.Path,other.Path,StringComparison.OrdinalIgnoreCase))
                         chosen.Remove(Id(other));
             }
             if(Intake.CampaignOption(item.Variant)){
