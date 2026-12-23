@@ -189,7 +189,7 @@ def combine(name, source, dest, mode, *, keep_boss=False, validate_host=None, im
     return len(edits)
 
 
-def run(root, mode, *, validate_host=None):
+def run(root, mode, *, validate_host=None, campaign=False):
     root=Path(root).resolve(strict=True)
     require(STAGING in root.parents and mode in ('look','lugo','import'),'Expected a private squad stage.')
     base=root/'SRGame'
@@ -213,7 +213,7 @@ def run(root, mode, *, validate_host=None):
         print('PROGRESS',n,len(donors)+1,name,flush=True)
         candidates=files.get(key,[])
         require(len(candidates)<=1,'More than one overhaul mission named '+name)
-        require(validate_host is None or candidates, 'Missing base mission '+name)
+        require(campaign or validate_host is None or candidates, 'Missing base mission '+name)
         dest=candidates[0] if candidates else root/game.DLC/name
         require(dest.resolve().is_relative_to(base) and f.resolve().is_relative_to(src),'Invalid staging path.')
         try:
@@ -234,4 +234,10 @@ def run(root, mode, *, validate_host=None):
 
 
 if __name__=='__main__':
-    run(*sys.argv[1:])
+    if len(sys.argv)==4 and sys.argv[3]=='--campaign':
+        # Some campaign missions are absent. In that case the existing
+        # retail fallback is the correct base for the squad map.
+        run(sys.argv[1],sys.argv[2],campaign=True,
+            validate_host=lambda pk,base: check_tables(pk,base,overhaul_host=True))
+    else:
+        run(*sys.argv[1:])

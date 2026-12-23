@@ -643,7 +643,7 @@ namespace LineLoader {
             var item=new Item{Path=p,Key=p,Title=title,Active=prior.Contains(p),LibraryPack=cat!=null};
             ApplyCatalogSelection(item,cat);
             string previewHash=null;
-            if(file && (n<=ScanLimit||n==65283993)){
+            if(file && (n<=ScanLimit||n==65283993||n==166329198)){
                 item.PreviewHash=previewHash=Digest(p);
                 item.Extension=Extras.Classify(previewHash);
                 if(item.Extension!=null){item.Title=Extras.Title(item.Extension);item.Targets=Extras.Entries(item.Extension).Keys.ToArray();}
@@ -1287,6 +1287,11 @@ namespace LineLoader {
     const string MyMix="652265ad6d1d3096f5a58799d54bec04dfb5c79a5ebb9addeebdca91745ea5e4";
     // Volume Five also contains complete squad replacements. Only the
     // standalone cap variant supplies exactly one cooked core.
+    internal static bool SeparateCap(Item first,Item second){
+        if(first.PreviewHash!=VolumeFive||second.PreviewHash!=VolumeFive)return false;
+        Func<Item,bool> cap=m=>m.Targets!=null&&m.Targets.Length==1&&CI.Equals(m.Targets[0],CorePath);
+        return (cap(first)&&SkinMaps(second.Targets))||(cap(second)&&SkinMaps(first.Targets));
+    }
     static bool OverhaulCore(Item m){
         return (m.Hash==Fps90||m.Hash==VolumeFive)&&m.Entries!=null&&
             m.Entries.Count==1&&m.Entries.ContainsKey(CorePath);
@@ -1368,7 +1373,11 @@ namespace LineLoader {
         string bundledLayer=null;
         var addons=new List<string>();
         var known=items.Where(x=>x.Recipe!=null).ToArray();
-        var models=full?items.Where(Squad).ToArray():new Item[0];
+        // A standalone campaign already supplies character meshes. Keep its
+        // normal configuration, startup and MP handling, but layer the squad
+        // on its staged maps just as we do on a full overhaul.
+        var standalone=full?null:items.FirstOrDefault(CampaignBuild);
+        var models=(full||standalone!=null)?items.Where(Squad).ToArray():new Item[0];
         bool textures=items.Any(m=>m.Full&&Intake.TextureOverhaul(m.Entries.Keys));
         var campaign=textures?weapons.SingleOrDefault(CampaignBuild):null;
         string originalWeaponHud=null,originalWeaponText=null;
@@ -1420,7 +1429,7 @@ namespace LineLoader {
         string squadMode="none";
         if(models.Length>0){
             string donor=Path.Combine(root,"Squad");
-            status("Preparing the selected squad for the overhaul");
+            status("Preparing the selected squad");
             var choices=new List<string>();
             foreach(var model in models){
                 var layer=Path.Combine(donor,"Inputs",choices.Count.ToString());
@@ -1439,9 +1448,13 @@ namespace LineLoader {
                     ReportTool(status,"Overhaul","texture_layers.py",root,squadMode,
                         extras.Any(m=>m.Hash==MyMix)?"1":"0",extras.Any(m=>m.Hash==Fps90)?"1":"0",
                         extras.Any(m=>m.Hash==VolumeFive)?"1":"0",campaign!=null?"campaign":textures?"textures":"overhaul");
+                }else if(standalone!=null){
+                    ReportTool(status,"Squad","squad_layers.py",root,squadMode,"--campaign");
+                    sources.Record(root,standalone);
+                    foreach(var model in models)sources.Record(root,model);
                 }else ReportTool(status,"Squad","squad_layers.py",root,squadMode);
             }catch(InvalidDataException e){
-                throw Conflict(e.Message,items.Where(m=>m.Full||m==campaign||models.Contains(m)||extras.Contains(m)),e);
+                throw Conflict(e.Message,items.Where(m=>m.Full||m==campaign||m==standalone||models.Contains(m)||extras.Contains(m)),e);
             }
         }
         if(full)foreach(var model in items.Where(ModelLayer).OrderBy(m=>m.Hash==Trio)){

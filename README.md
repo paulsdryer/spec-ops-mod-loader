@@ -1,6 +1,26 @@
-# Spec Ops Mod Loader 1.0.22
+# Spec Ops Mod Loader 1.1.0
 
 Source for moderator review of [Nexus Mods entry 72](https://www.nexusmods.com/specopstheline/mods/72?tab=files). See [BUILD.md](BUILD.md) to compile and compare against the release. The game is unnecessary for those checks.
+
+## Changes in 1.1.0
+
+Version 1.1.0 includes the squad and headgear fixes from 1.0.23 and 1.0.24. It uses the same mod handling as the tested 1.0.24 build.
+
+- Apply compatible squad outfits over standalone Field Conditions campaigns.
+- Keep No Hat for Lugo selected when switching outfits in Squad Replacements Vol. 5.
+- Use No Hat with Delta Sewn, Delta Insignia XL, Delta Wear and Delta Insignia.
+
+**Known conflict.** The Vol. 5 Bootleg Spider-Man Walker replacement can pass review but fail during the Atrium merge with Field Conditions. Choose a different Walker look or omit the campaign. Delta Wear passed installation and restore with Azov Squad, No Hat and PlayStation Buttons.
+
+## Changes in 1.0.24
+
+- No Hat for Lugo from Squad Replacements Vol. 5 now works with Field Conditions Delta Sewn, Delta Insignia XL, Delta Wear and Delta Insignia. The loader replaces only the recognized cap mesh. Other campaign edits and fitted squad headgear keep their existing priority.
+- Unknown cap edits still trigger the conflict prompt.
+
+## Changes in 1.0.23
+
+- Standalone Field Conditions applies selected squad outfits after the campaign. Only the chosen character assets replace campaign models. Mission scripts and unrelated edits stay in place.
+- Squad Replacements Vol. 5 lets you select No Hat for Lugo alongside one squad look, in either order. Changing outfits keeps the separate No Hat choice.
 
 ## Changes in 1.0.22
 

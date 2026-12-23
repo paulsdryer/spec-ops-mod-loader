@@ -136,7 +136,8 @@ namespace LineLoader {
             }
             if(item.Variant!=null&&!Intake.CampaignOption(item.Variant)){
                 foreach(var other in rows)
-                    if(other.Variant!=null&&!Intake.CampaignOption(other.Variant)&&String.Equals(item.Path,other.Path,StringComparison.OrdinalIgnoreCase))
+                    if(other.Variant!=null&&!Intake.CampaignOption(other.Variant)&&String.Equals(item.Path,other.Path,StringComparison.OrdinalIgnoreCase)
+                        &&!Service.SeparateCap(item,other))
                         chosen.Remove(Id(other));
             }
             if(Intake.CampaignOption(item.Variant)){

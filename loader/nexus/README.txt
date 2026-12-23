@@ -1,5 +1,11 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.22
+Spec Ops: The Line for Windows  |  Version 1.1.0
+
+KNOWN CONFLICT
+
+The Vol. 5 Bootleg Spider-Man Walker replacement can fail during the
+Atrium merge with Field Conditions. Choose another Walker look or
+omit the campaign. Azov Squad worked with Delta Wear in testing.
 
 INSTALL
 
@@ -116,6 +122,10 @@ compatible changes into a single core and keeps separate music maps in DLC1.
 Beta Reclamation 6 and High Resolution Textures 0.8.9 can each use FPS
 V10 FOV90 and No Hat for Lugo (SRGame), separately or together. Choose
 the No Hat variant from Squad Replacements Vol 5. Use the original archives.
+
+Standalone Field Conditions also supports separate squad looks.
+In Squad Replacements Vol. 5 you can check No Hat for Lugo (SRGame)
+and one outfit option in either order.
 
 Field Conditions campaign packs with High Resolution Textures 0.8.9
 keep their gameplay and mission events. Selected squad models take

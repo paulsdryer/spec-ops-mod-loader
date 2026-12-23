@@ -29,6 +29,22 @@ OBJECTS = {
 }
 
 
+# Identical caps can move inside a rebuilt SRGame package. Compare each
+# verified Delta mesh at a common bulk offset, independent of its position.
+DELTA_CAPS = frozenset({
+    'fb2abec05f397d4238f64a103eae2499992011f8b1f52680a52102d38fc51457',  # sewn
+    '6909b5e098136ff4b1dee7aebe12b0a2cef08f41030425d7c753aa09b6baf86b',  # insignia XL
+    '647d37805da7ee6ed6602d7821d856fdc352c145d7e52b15010f55f2a4504eb4',  # wear
+    'b4eee175252c0c1434b90a8c19eeb81f2e8f3d77d1b0ae27e8765075a0aa2d21',  # insignia
+})
+
+
+def _delta_cap(host):
+    name, kind, _ = OBJECTS[CAP]
+    return (host.full_name(CAP+1) == name and host.class_name(host.exports[CAP]) == kind
+            and hashlib.sha256(relocate(host, CAP, 0)).hexdigest() in DELTA_CAPS)
+
+
 def _private(path, parent):
     p = Path(path).absolute()
     require(parent in p.parents and p.resolve() == p, 'Expected a private loader stage.')
@@ -108,7 +124,11 @@ def apply(root, sources, keep_weapon, keep_hat, *, validate_host=check_weapon_ta
             if i in edits:
                 require(same(edits[i], donor, i), 'Inconsistent duplicate add-on artwork.')
             elif not same(host, donor, i):
-                require(same(host, base, i), 'Another selection already changes '+base.full_name(i+1))
+                # Only the verified standalone No Hat edits this object alone.
+                # A bundled Chapter 14 edit cannot override a campaign cap.
+                require(same(host, base, i) or
+                        (i == CAP and changed == EDITS[NO_HAT] and _delta_cap(host)),
+                        'Another selection already changes '+base.full_name(i+1))
                 edits[i] = donor
     if not edits and not repaired and target.exists():
         return 0
