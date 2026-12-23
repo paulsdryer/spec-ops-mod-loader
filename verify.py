@@ -1,4 +1,4 @@
-"""Read-only comparison of the local 1.0.18 release and the reviewer build."""
+"""Read-only comparison of the local 1.0.20 release and the reviewer build."""
 from pathlib import Path
 import hashlib
 import struct
@@ -38,9 +38,9 @@ def compiler_fields(data):
     sys.exit("Missing GUID heap")
 
 def compare(original):
-    rebuilt = root / "Rebuilt 1.0.18.zip"
+    rebuilt = root / "Rebuilt 1.0.20.zip"
     require(hashlib.sha256(original.read_bytes()).hexdigest() == release_hash,
-            "Reference ZIP differs from the local 1.0.18 release")
+            "Reference ZIP differs from the local 1.0.20 release")
     hashes = {}
     for line in (root / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
         digest, name = line.split("  ", 1)
@@ -67,6 +67,6 @@ def compare(original):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit('Usage: python verify.py "path to original 1.0.18 ZIP"')
+        sys.exit('Usage: python verify.py "path to original 1.0.20 ZIP"')
     compare(Path(sys.argv[1]))
 

@@ -1,14 +1,25 @@
-# Spec Ops Mod Loader 1.0.18
+# Spec Ops Mod Loader 1.0.20
 
 Source for moderator review of [Nexus Mods entry 72](https://www.nexusmods.com/specopstheline/mods/72?tab=files). See [BUILD.md](BUILD.md) to compile and compare against the release. The game is unnecessary for those checks.
 
-## Changes in 1.0.18
+## Changes in 1.0.20
+
+- Beta Reclamation 6 now accepts FPS V10 FOV90, No Hat for Lugo (SRGame), or both.
+- High Resolution Textures 0.8.9 now accepts the same No Hat variant alongside FPS and My mix.
+- Squads with fitted helmets now keep the verified No Hat mesh while the loader clears the original cap attachments.
+- Select the original archives in any order. The loader checks the add-on files and the overhaul's object tables, then merges compatible changes into one backed-up SRGame.upk. If another mod changes the same object differently, the conflict prompt remains available.
+
+## Previous texture pack changes
+
+- High Resolution Textures 0.8.9 can now be selected with the original FPS V10 FOV90 archive, My mix, or both.
+- Shared missions keep the music sequence objects and apply the texture pack's changes. The loader checks the camera defaults and writes a single startup core.
+- Keep using the original archives. Modified copies and conflicting changes may still require review. The texture author's warning about memory use on Roofs still applies.
+
+## Previous variant fixes
 
 - Loose files beside the choices inside Variants now install with the selected option, even when Shared is outside Variants.
 - A Game folder around the entire archive no longer makes the loader reject valid variants as duplicate files.
 - When Game is beside the choices, it still supplies common files. The selected option takes priority over shared copies. Conflicting copies within one option still require review.
-
-The launcher and player guide changed. All 579 runtime files match 1.0.17.
 
 ## Existing package support
 
@@ -20,7 +31,7 @@ The loader recognizes additional whole-squad Rangers and Ready or Not archives. 
 
 ## Contents
 
-- `loader/nexus/` contains the Windows Forms application, catalog, player guide and release build script. The generated assembly version is 1.0.18.0.
+- `loader/nexus/` contains the Windows Forms application, catalog, player guide and release build script. The generated assembly version is 1.0.20.0.
 - `loader/nexus/runtime/` contains the 29 Python modules and the retail package list. The distribution ships these modules as plain source.
 - `loader/extensions/Supported.tsv`, `loader/Known.txt`, `labels/current/Changes.tsv` and `selector/Squad.ico` supply the other compiler resources.
 - `build.py` and `verify.py` are review utilities added for this source package. `SHA256SUMS.txt` lists the SHA-256 of every file inside the original local release ZIP.

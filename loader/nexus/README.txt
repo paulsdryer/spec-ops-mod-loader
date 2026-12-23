@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.18
+Spec Ops: The Line for Windows  |  Version 1.0.20
 
 INSTALL
 
@@ -111,7 +111,16 @@ and skip one of the listed mods or cancel the installation.
 
 AO2 Filters, My mix and No Hat for Lugo can share SRGame.upk. Add the
 original mod archives and select them together. The loader merges the
-compatible changes into a single core and keeps soundtrack maps in DLC1.
+compatible changes into a single core and keeps separate music maps in DLC1.
+
+Beta Reclamation 6 and High Resolution Textures 0.8.9 can each use FPS
+V10 FOV90 and No Hat for Lugo (SRGame), separately or together. Choose
+the No Hat variant from Squad Replacements Vol 5. Use the original archives.
+
+High Resolution Textures 0.8.9 also supports My mix and FPS V10 FOV90
+together. Use the original archives. Shared missions keep their music
+events and high-resolution textures. The FPS camera can reset on Roofs.
+If it does, restart Chapter 5 from the first checkpoint.
 One compatible weapon pack can also add its HUD icons to the shared core.
 
 When the loader identifies the source of a conflict, the Skip list shows

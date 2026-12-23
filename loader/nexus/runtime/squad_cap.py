@@ -1,4 +1,5 @@
 """Remove Lugo's retail cap on private loader stages, preserving each overhaul's own packages."""
+import hashlib
 import mmap
 import os
 from pathlib import Path
@@ -100,6 +101,14 @@ def _plan(pk):
             put(cdo, 'cap default', _clear_ref(pk, cdo, 'm_LugosCapMesh', {ref}, 4))
             timer = cap.index(pk, 'YPawn_Lugo.PostBeginPlay')
             put(timer, 'cap timer', cap.timer(pk, timer))
+            # The verified Volume Five No Hat mesh is already a replacement.
+            # Keep the default, timer and attachment cleanup, but never interpret
+            # that tiny mesh as the retail cap. Normalize its inline offset first.
+            if pk.exports[ref-1]['size'] == 2845:
+                from overlay_merge import relocate
+                digest = hashlib.sha256(relocate(pk, ref-1, 0)).hexdigest()
+                if digest == 'fa9039f33c27d794bf26b6bf6cf96d434588f18969cf8cb543e1d9be0f71046a':
+                    continue
         put(ref-1, 'cap mesh', cap.invisible(pk, ref-1))
     for i, entry in enumerate(pk.exports):
         cls = pk.class_name(entry)

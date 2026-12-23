@@ -1,11 +1,15 @@
-"""Merge squad art into High Resolution Textures 0.8.9 in a private stage."""
+"""Layer verified music, camera, cap and squad changes over a private overhaul stage."""
 from copy import copy
+import os
+import tempfile
 from pathlib import Path
 import sys
 
 import squad_layers as squad
+import core_addons
 from campaign_layers import private
-from overlay_merge import STAGING, check_tables, data, game, relocate, require, same
+from overlay_merge import check_overhaul, normalize_beta
+from overlay_merge import STAGING, check_tables, data, game, merge, relocate, require, same
 
 
 def validate_host(host, retail):
@@ -41,11 +45,88 @@ def validate_host(host, retail):
     require(changed or head == original, 'A new package GUID has no matching texture changes.')
 
 
-def run(root, mode):
+def soundtrack(root, cooked, verified):
+    # My Mix adds sequence objects and pause script exports. They must retain
+    # their indices. Transplant only verified texture exports onto those tables.
+    folder = root/'Soundtrack'/game.DLC
+    files = sorted(folder.rglob('*.upk'))
+    require(len(files) == 84 and len({f.name.casefold() for f in files}) == len(files),
+            'Incomplete or duplicate soundtrack packages.')
+    for n, src in enumerate(files, 1):
+        private(src, root)
+        dst = cooked/src.name
+        if not dst.exists():
+            require(src.name.casefold() != 'srgame.upk', 'Missing texture core.')
+            target = root/game.DLC/src.relative_to(folder)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            require(target.resolve() == target and not target.exists(), 'Duplicate soundtrack destination.')
+            os.rename(src, target)
+            continue
+        private(dst, root)
+        print('PROGRESS', n, len(files), src.name, flush=True)
+        try:
+            base = squad.stock.stock(src.name)
+            textures = squad.read(dst)
+            validate_host(textures, base)
+            music = squad.read(src)
+            check_tables(music, base)
+            with tempfile.TemporaryDirectory(dir=root, prefix='mix-') as tmp:
+                output = Path(tmp)/src.name
+                merge(base, [music, textures], output, src.name, overhaul='base textures')
+                verified[src.name.casefold()] = game.sha(output)
+                os.replace(output, dst)
+        except Exception as exc:
+            raise ValueError(src.name+' - '+(str(exc) or 'Cannot merge music and textures.')) from exc
+
+
+def _overhaul_core(host, base):
+    check_overhaul(host, base)
+    # Repair Beta 6's 159 shifted bulk positions before preserving the host.
+    # The existing layout check leaves other and already repaired cores alone.
+    return normalize_beta(host, base)
+
+
+def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
     root = Path(root).absolute()
     require(root.resolve(strict=True) == root and STAGING in root.parents and
-            mode in ('look', 'lugo', 'import'), 'Expected a private texture stage.')
+            mode in ('look', 'lugo', 'import', 'none') and
+            all(flag in ('0', '1') for flag in (mix, fps, hat)) and
+            kind in ('textures', 'overhaul') and (kind == 'textures' or mix == '0'),
+            'Expected a private overhaul stage.')
     cooked = root/game.COOK
+    verified = {}
+
+    def check_host(host, base):
+        digest = verified.get(Path(base.path).name.casefold())
+        if digest is None:
+            validate_host(host, base)
+        else:
+            require(game.sha(Path(host.path)) == digest, 'Combined package changed during staging.')
+            check_tables(host, base, overhaul_host=True)
+
+    if mix == '1':
+        soundtrack(root, cooked, verified)
+    core = cooked/'SRGame.upk'
+    donors = []
+    for enabled, folder, digest in ((fps, 'Camera', core_addons.FPS),
+                                    (hat, 'NoHat', core_addons.NO_HAT)):
+        if enabled == '1':
+            donor = root/folder/game.COOK/'SRGame.upk'
+            private(donor, root)
+            require(game.sha(donor) == digest, 'Unrecognized '+folder+' package.')
+            donors.append(donor)
+    if donors:
+        private(core, root)
+        require(core.is_file(), 'Missing overhaul SRGame.upk.')
+        # Merge once, verifying every unaffected export before replacing the stage.
+        core_addons.apply(root, donors, False, False,
+                          validate_host=check_host if kind == 'textures' else _overhaul_core)
+        verified['srgame.upk'] = game.sha(core)
+    if mode == 'none':
+        return
+    if kind == 'overhaul':
+        squad.run(root, mode)
+        return
     # Every supported squad mission occurs in the cooked 0.8.9 set. Fail on a
     # partial pack instead of silently dropping in a complete retail mission.
     for donor in (root/'Squad/SRGame').rglob('*.upk'):
@@ -53,13 +134,12 @@ def run(root, mode):
         require((cooked/donor.name).is_file(), 'Missing texture package '+donor.name)
         private(cooked/donor.name, root)
     if mode == 'lugo':
-        core = cooked/'SRGame.upk'
         private(core, root)
-        validate_host(squad.read(core), squad.stock.stock(core.name))
+        check_host(squad.read(core), squad.stock.stock(core.name))
     # The existing squad merger allows only changed CH_PLAYER_ art and the
     # known storm attachment fixups. It rebuilds Lugo's cap on the host maps
     # and core, then verifies all other exports against the texture pack.
-    squad.run(root, mode, validate_host=validate_host)
+    squad.run(root, mode, validate_host=check_host)
 
 
 if __name__ == '__main__':

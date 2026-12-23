@@ -83,7 +83,7 @@ def _donor(path, base):
     return donor, changed
 
 
-def apply(root, sources, keep_weapon, keep_hat):
+def apply(root, sources, keep_weapon, keep_hat, *, validate_host=check_weapon_tables):
     """Use the selected weapon mesh and texture together, and respect a fitted Lugo."""
     root = _private(root, STAGING)
     require(root.is_dir() and sources, 'Missing add-on stage or source.')
@@ -93,8 +93,9 @@ def apply(root, sources, keep_weapon, keep_hat):
             'Expected a separate staged SRGame.upk for each add-on.')
     base = stock.stock(CORE)
     host = read(target) if target.exists() else base
-    if host is not base:
-        check_weapon_tables(host, base)
+    # An overhaul validator can repair the host before add-on comparison.
+    # Persist those repairs even when the requested objects already match.
+    repaired = host is not base and validate_host(host, base)
     edits = {}
     for path in inputs:
         donor, changed = _donor(path, base)
@@ -109,7 +110,7 @@ def apply(root, sources, keep_weapon, keep_hat):
             elif not same(host, donor, i):
                 require(same(host, base, i), 'Another selection already changes '+base.full_name(i+1))
                 edits[i] = donor
-    if not edits and target.exists():
+    if not edits and not repaired and target.exists():
         return 0
 
     buf = bytearray(host.data)

@@ -903,7 +903,7 @@ namespace LineLoader {
     static string Space(Item[] items){
         items=StagedItems(items);
         long n=items.Sum(m=>m.Bytes);
-        if(items.Any(m=>m.Full)&&(items.Any(Squad)||items.Any(ModelLayer)))n+=3L*1024*1024*1024;
+        if(items.Any(m=>m.Full)&&(items.Any(Squad)||items.Any(ModelLayer)||items.Any(OverhaulExtra)))n+=3L*1024*1024*1024;
         if(items.Any(m=>m.Full)&&items.Any(m=>WeaponLayer(m)||m.Multiplayer)){
             // Keep the verified base for Skip while editing private copies.
             var affected=new HashSet<string>(items.Where(WeaponLayer).SelectMany(m=>m.Entries.Keys)
@@ -1000,6 +1000,7 @@ namespace LineLoader {
         if(packs.Length>1)throw Conflict("Select one full overhaul at a time. Each supplies its own game and co-op packages.",packs);
         if(packs.Length==1){
             var pack=packs[0];
+            bool textures=Intake.TextureOverhaul(pack.Entries.Keys);
             var models=items.Where(Squad).ToArray();
             if(items.Count(m=>ModelLayer(m)&&m.Hash!=Trio)>1)
                 throw Conflict("Choose one enemy model set for this overhaul.",items.Where(m=>ModelLayer(m)&&m.Hash!=Trio));
@@ -1008,6 +1009,7 @@ namespace LineLoader {
             if(models.Length>1&&models.Any(m=>m.Recipe==null))
                 throw Conflict("Choose one imported squad pack or separate character looks for this overhaul.",models);
             foreach(var part in items.Where(m=>m!=pack)){
+                if(OverhaulCore(part)||(textures&&part.Hash==MyMix))continue;
                 if(part.Buttons||models.Contains(part)||part.Multiplayer||WeaponLayer(part)||ModelLayer(part))continue;
                 if(part.Extension==Extras.Fast){pack.Entries.Remove("Splash/PC/Splash.bmp");continue;}
                 if(part.Entries.Keys.All(k=>Intake.Media(k)&&k.StartsWith("Movies/",StringComparison.Ordinal))){
@@ -1065,12 +1067,12 @@ namespace LineLoader {
         if(coop>0)summary+="\r\n"+coop+" co-op DLC packages. The loader backs up the originals.";
         string space=batch!=null&&batch.HasCache?"Reusing the verified overhaul files.":Space(items);
         if(StagedItems(items).Sum(m=>m.Bytes)>1073741824L)summary+="\r\n"+space;
-        if(items.Any(x=>x.Multiplayer))summary+="\r\nAdds 11 multiplayer weapons to campaign pickups and enemy loadouts. Keeps the selected weapon set and third-person camera.";
+        if(items.Any(x=>x.Multiplayer))summary+="\r\nAdds 11 multiplayer weapons to campaign pickups and enemy loadouts. Keeps the selected weapon set and camera.";
         if(items.Any(x=>x.Buttons))summary+="\r\nButton textures will be added to the selected HUD.";
         if(items.Any(m=>m.Entries.Keys.Any(k=>Intake.DlcPackage(k)&&CI.Equals(Path.GetFileName(k),"SRGame.upk"))&&
                        m.Entries.Keys.Any(k=>CI.Equals(Path.GetFileName(k),"MenuMusic01.upk"))))
             summary+=UsesStartupCore(items)
-                ? "\r\nThe selected gameplay changes and pause music share one backed-up SRGame.upk in CookedPCConsole. Soundtrack maps stay in DLC1."
+                ? "\r\nThe selected gameplay changes and pause music share one backed-up SRGame.upk in CookedPCConsole. Separate soundtrack maps stay in DLC1."
                 : "\r\nThe soundtrack goes in DLC1. The original CookedPCConsole core will be kept or restored.";
         if(packs.Length==0&&paths.Where(IsPackage).GroupBy(p=>Path.GetFileName(p),CI).Any(g=>g.Count()>1))
             summary+="\r\nShared packages will be checked for compatible edits before any game files change.";
@@ -1265,8 +1267,18 @@ namespace LineLoader {
     const string Heavy="12130d0f5dbb9061b8ed14ff5a6735cb45e8bc14954c1d285074f6ac5cfaf87c";
     const string VolumeFive="059bae3aa7519e0b9b9ccec527fc25e8c388ce6fd4521a05c155836fe4cc43e2";
     const string Fps90="fe995c2fe5ab81f57374fb0ad0620b33208a002d97e49f75cfbd092677ca6b1d";
+    const string MyMix="652265ad6d1d3096f5a58799d54bec04dfb5c79a5ebb9addeebdca91745ea5e4";
+    // Volume Five also contains complete squad replacements. Only the
+    // standalone cap variant supplies exactly one cooked core.
+    static bool OverhaulCore(Item m){
+        return (m.Hash==Fps90||m.Hash==VolumeFive)&&m.Entries!=null&&
+            m.Entries.Count==1&&m.Entries.ContainsKey(CorePath);
+    }
+    static bool OverhaulExtra(Item m){
+        return OverhaulCore(m)||m.Hash==MyMix;
+    }
     static bool CoreAddon(Item m){
-        return m.Hash==Fps90||m.Hash==Heavy||(m.Hash==VolumeFive&&m.Entries.Keys.Any(k=>CI.Equals(Path.GetFileName(k),"SRGame.upk")));
+        return OverhaulCore(m)||m.Hash==Heavy;
     }
     static bool MoviePack(Item m){
         return m.Extension==null&&m.Entries.Count>0&&m.Entries.Keys.All(k=>Intake.Media(k)&&k.StartsWith("Movies/",StringComparison.Ordinal));
@@ -1340,8 +1352,15 @@ namespace LineLoader {
         var addons=new List<string>();
         var known=items.Where(x=>x.Recipe!=null).ToArray();
         var models=full?items.Where(Squad).ToArray():new Item[0];
+        bool textures=items.Any(m=>m.Full&&Intake.TextureOverhaul(m.Entries.Keys));
+        var extras=full?items.Where(m=>OverhaulCore(m)||(textures&&m.Hash==MyMix)).ToArray():new Item[0];
         bool withLanguage=items.Any(x=>x.Translation)&&items.Any(x=>!x.Translation&&x.Entries.ContainsKey("CookedPCConsole/SRGame.upk")&&x.Entries.ContainsKey("Localization/INT/SRGame.int"));
         foreach(Item m in items) {
+            if(extras.Contains(m)){
+                string folder=m.Hash==MyMix?"Soundtrack":m.Hash==Fps90?"Camera":"NoHat";
+                ExtractItem(m,Path.Combine(root,folder),status);
+                continue;
+            }
             if(m.Buttons||m.Multiplayer||models.Contains(m)||weapons.Contains(m)||(full&&ModelLayer(m))||MoviePack(m))continue;
             status("Preparing "+m.Title);
             if(m.Extension!=null){
@@ -1372,6 +1391,7 @@ namespace LineLoader {
                 }
             }
         }
+        string squadMode="none";
         if(models.Length>0){
             string donor=Path.Combine(root,"Squad");
             status("Preparing the selected squad for the overhaul");
@@ -1384,10 +1404,19 @@ namespace LineLoader {
                 choices.Add(layer);
             }
             Overlay(donor,choices,new HashSet<string>(CI),status,sources);
-            string mode=models.Any(m=>m.Recipe==null)?"import":models.Any(ReplacesCap)?"lugo":"look";
-            string layersTool=items.Any(m=>m.Full&&Intake.TextureOverhaul(m.Entries.Keys))?"texture_layers.py":"squad_layers.py";
-            try{ReportTool(status,"Squad",layersTool,root,mode);}
-            catch(InvalidDataException e){throw Conflict(e.Message,items.Where(m=>m.Full||models.Contains(m)),e);}
+            squadMode=models.Any(m=>m.Recipe==null)?"import":models.Any(ReplacesCap)?"lugo":"look";
+        }
+        if(models.Length>0||extras.Length>0){
+            try{
+                if(textures||extras.Length!=0){
+                    status("Checking overhaul, camera settings and Lugo's headgear");
+                    ReportTool(status,"Overhaul","texture_layers.py",root,squadMode,
+                        extras.Any(m=>m.Hash==MyMix)?"1":"0",extras.Any(m=>m.Hash==Fps90)?"1":"0",
+                        extras.Any(m=>m.Hash==VolumeFive)?"1":"0",textures?"textures":"overhaul");
+                }else ReportTool(status,"Squad","squad_layers.py",root,squadMode);
+            }catch(InvalidDataException e){
+                throw Conflict(e.Message,items.Where(m=>m.Full||models.Contains(m)||extras.Contains(m)),e);
+            }
         }
         if(full)foreach(var model in items.Where(ModelLayer).OrderBy(m=>m.Hash==Trio)){
             string slot=model.Hash==Trio?"Armour":"Enemies";
@@ -1587,7 +1616,7 @@ namespace LineLoader {
             cache=null;cached=null;deferred.Clear();
         }
         internal void StageFull(Item m,string root,Action<string> status){
-            if(!HasCache&&(Items.Length==1||!Items.Any(x=>x.Buttons||Squad(x)||ModelLayer(x)||WeaponLayer(x)||x.Multiplayer))){
+            if(!HasCache&&(Items.Length==1||!Items.Any(x=>x.Buttons||Squad(x)||ModelLayer(x)||WeaponLayer(x)||x.Multiplayer||OverhaulExtra(x)))){
                 ExtractItem(m,root,status);
                 return;
             }
@@ -1601,7 +1630,7 @@ namespace LineLoader {
             status("Preparing shared overhaul files");
             // Keep the original maps until all edits pass. Unrelated map,
             // movie and texture data only moves once, even after a conflict.
-            var needed=new HashSet<string>(Items.Where(x=>Squad(x)||ModelLayer(x)||WeaponLayer(x)).SelectMany(x=>x.Entries.Keys)
+            var needed=new HashSet<string>(Items.Where(x=>Squad(x)||ModelLayer(x)||WeaponLayer(x)||OverhaulExtra(x)).SelectMany(x=>x.Entries.Keys)
                 .Select(x=>Path.GetFileName(x)),CI){"SRGame.upk","Startup_INT.upk"};
             if(Items.Any(x=>x.Multiplayer||WeaponLayer(x)))needed.Add("YGAMEINFO_OFFLINE_CONTENT_SF.upk");
             deferred.Clear();
