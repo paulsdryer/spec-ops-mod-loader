@@ -3,6 +3,7 @@
 ini_merge.py jobs.json        Merge {name, parts, output} INI jobs.
 ini_merge.py --sync <root>    Rebuild affected generated settings from Default files.
 ini_merge.py --mp <root>      Apply all six MP Guns files and synchronize caches.
+ini_merge.py --overhaul <root>  Layer a weapon set and/or MP Guns on a staged overhaul.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -202,8 +203,93 @@ def sync(root, multiplayer):
         write(path, text)
 
 
+def patch_settings(text, updates):
+    """Apply explicit section/key changes to the staged base, including deletions."""
+    current = values(text)
+    rows = [(s, k, current.get((s, k), []), new) for (s, k), new in updates.items()
+            if norm(current.get((s, k), [])) != norm(new)]
+    if not rows:
+        return text
+    result = mp.edit_ini_text(text, rows, set(), [])
+    verify(result, rows)
+    require(changes(text, result).keys() == {(s, k) for s, k, _, _ in rows},
+            "An unrelated overhaul setting changed.")
+    return result
+
+
+def effective(table, section, key):
+    """Collapse UE3 default rows to the generated SR*.ini value list."""
+    require(not any((section, op + key) in table for op in "-.!"),
+            "Unsupported array operation in [" + section + "] " + key)
+    plain = norm(table.get((section, key), []))[-1:]
+    plus = norm(table.get((section, "+" + key), []))
+    return list(dict.fromkeys(plain + plus))
+
+
+def overlay_settings(root):
+    game = root / "SRGame"
+    weapon = root / "Weapons/SRGame"
+    multiplayer = root / "MP/SRGame"
+    has_mp = staged(root / "MP").is_dir()
+    files = {}
+    for default, generated in PAIRS.items():
+        has_guns = has_mp and default in MP_NAMES
+        pack = staged(weapon / "Config" / default)
+        caches = [Path(folder) / generated for folder in ("Config", "Generated/Config")]
+        if not has_guns and not pack.is_file() and not any(staged(weapon / c).is_file() for c in caches):
+            continue
+        dest = staged(game / "Config" / default)
+        stock = read(original("Config/" + default))
+        base = read(dest) if dest.is_file() else stock
+        existing = changes(stock, base)
+        # The selected weapon set supplies only its edits to retail settings.
+        # Applying a complete DefaultWeapon.ini would undo the overhaul.
+        updates = ({pair: new for pair, (_, new) in changes(stock, read(pack)).items()}
+                   if pack.is_file() else {})
+        if has_guns:
+            # C# checks all six hashes before this pass. MP owns campaign
+            # loadouts and class bindings. Keep authored overhaul balance
+            # (e.g. AO2 ammo, Beta co-op health) when both change a stat.
+            source = read(staged(multiplayer / "Config" / default))
+            for pair, (_, new) in changes(stock, source).items():
+                binding = (default == "DefaultPawn.ini" and pair[1].lstrip("+") == "m_presetWeaponClasses"
+                           or default == "DefaultDataStore.ini" and pair[1] == "ClassName")
+                if binding or (pair not in existing and pair not in updates):
+                    updates[pair] = new
+        result = patch_settings(base, updates)
+        if updates or dest.is_file():
+            files[dest] = result
+
+        retail_cache = read(original("Config/" + generated))
+        final_rows = values(result)
+        selected = {(s, k.lstrip("+")) for s, k in updates}
+        # Keep section/key order deterministic when appending new rows.
+        changed = dict.fromkeys((s, k.lstrip("+")) for s, k in (*existing, *updates))
+        # A file in Documents may have deliberately different values
+        # from the shipped cache. Keep either override and its IniVersion.
+        # Fill stale retail rows and project every selected add-on change.
+        for rel in caches:
+            path = staged(game / rel)
+            prior = read(path) if path.is_file() else retail_cache
+            authored = changes(retail_cache, prior)
+            edits = {pair: effective(final_rows, *pair) for pair in changed
+                     if pair in selected or pair not in authored}
+            pack_cache = staged(weapon / rel)
+            if pack_cache.is_file():
+                for pair, (_, new) in changes(retail_cache, read(pack_cache)).items():
+                    if pair[0] != "IniVersion" and pair not in selected:
+                        edits[pair] = new
+            files[path] = patch_settings(prior, edits)
+        print(default, len(existing), "overhaul keys,", len(updates), "overlay keys", flush=True)
+    # Validate the full combination before writing any private output.
+    for path, text in files.items():
+        write(path, text)
+
+
 def main(args):
-    if args[0] in ("--sync", "--mp"):
+    if args[0] == "--overhaul":
+        overlay_settings(staged(args[1]))
+    elif args[0] in ("--sync", "--mp"):
         sync(staged(args[1]), args[0] == "--mp")
     else:
         requests = json.loads(staged(args[0]).read_text(encoding="utf-8-sig"))

@@ -35,6 +35,48 @@ def textkeys(s):
   if line.startswith('['):section=line.strip()
   elif '='in line and not line.lstrip().startswith(';'):
    k,v=line.rstrip('\r\n').split('=',1);yield i,(section.casefold(),k.casefold()),v
+def overhaul_labels(base, donor):
+ """Port weapon text deltas to the overhaul, its generated profile and DLC labels."""
+ rel=Path('Localization/INT/SRGame.int')
+ profile=Path('Generated/INT/SRGame.int')
+ source=donor/rel
+ if not source.is_file():
+  expect(not (donor/profile).exists(),"Weapon labels require the matching game localization.")
+  return
+ def read(path):
+  raw=path.read_bytes()
+  expect(raw.startswith(b'\xff\xfe') and len(raw)<4194304,"Expected UTF-16 weapon text.")
+  return raw.decode('utf-16')
+ stock=original(rel.as_posix())
+ old={k:v for _,k,v in textkeys(read(stock))}
+ def weapon_key(key):
+  section,field=key
+  return (section.startswith(('[yweapon','[yammo','[yproj','[ypickup','[weaponfont'))
+          or 'yuidataprovider_weapons' in section)
+ changes={k:v for _,k,v in textkeys(read(source)) if k in old and old[k]!=v and weapon_key(k)}
+ extra=base/'DLC/PCConsole/DLC1/Localization/INT/DLC__SRGame.int'
+ target=base/rel
+ # The game-side text is authoritative. Generated full files in third-party
+ # ZIPs can include unrelated user settings or cached strings.
+ for path in (target,base/profile,extra):
+  if not path.exists() and path!=target:
+   continue
+  text=read(path if path.exists() else stock)
+  lines=text.splitlines(keepends=True)
+  seen=set()
+  for i,k,_ in textkeys(text):
+   if k in changes:
+    end=lines[i][len(lines[i].rstrip('\r\n')):]
+    lines[i]=lines[i].split('=',1)[0]+'='+changes[k]+end
+    seen.add(k)
+  expect(path!=target or seen==set(changes),"The overhaul lacks matching weapon labels.")
+  if seen or path==target:
+   path.parent.mkdir(parents=True,exist_ok=True)
+   path.write_bytes(''.join(lines).encode('utf-16'))
+   after={k:v for _,k,v in textkeys(read(path))}
+   expect(all(after[k]==changes[k] for k in seen),"Weapon text did not verify.")
+ print('Applied',len(changes),'weapon labels',flush=True)
+
 def labels(base,translation,weapon,dest=None):
  read=lambda p:p.read_bytes().decode('utf-16')
  src=read(translation);lines=src.splitlines(keepends=True)

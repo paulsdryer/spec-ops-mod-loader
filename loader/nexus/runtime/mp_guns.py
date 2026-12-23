@@ -12,6 +12,7 @@ import mp_tables as tables
 SRC_STOCK_EXPORTS, SRC_STOCK_NAMES, SRC_STOCK_IMPORTS = 80208, 48053, 3370
 SRC_SRGAME = None
 FONT_CHARS = {}
+MP_SLOTS = "CNQSTXYZfgl"
 _SRC = {}
 _SRC_IDX = {}
 _SAME = {}
@@ -35,7 +36,7 @@ def _glyphs(pk):
     d = _serial(pk, i+1)
     tags, _ = _tags(pk, d, 4)
     ch = next(t for t in tags if t["name"] == "Characters")
-    return {c:struct.unpack_from("<4iBi", d, ch["val"] + 4 + 21 * ord(c)) for c in "CNQSTXYZfgl"}
+    return {c:struct.unpack_from("<4iBi", d, ch["val"] + 4 + 21 * ord(c)) for c in MP_SLOTS}
 
 
 def bind(root, original_hud):
@@ -60,6 +61,7 @@ def _tfc_size():
     return 1508357813
 
 NEW_CLASSES = ("YWeapon_AK74_Scnd", "YWeapon_M110SniperSystem_Scope", "YWeapon_MSG90_Scope")
+ART = {"SkeletalMesh", "Texture2D", "YFMODResource_FSB"}
 EXPECT_NEW = {   # class -> exports the mod adds (the source must still be exactly this)
     "AnimNodeBlendList": 10, "AnimNodeSequence": 31, "AnimNotify_PlayParticleEffect": 1, "AnimSequence": 31, "AnimSet": 10,
     "AnimTree": 10, "MaterialInstanceConstant": 11, "Package": 23, "PhysicalMaterial": 1, "PhysicsAsset": 17,
@@ -745,6 +747,49 @@ def _canon(pk, x, names, objs, bulk):
     return ([_nm(pk, d, o) for o in names], [_ref_text(pk, _i32(d, o)) for o in objs], bytes(masked))
 
 
+def existing_exports(pk):
+    """Recognize the Regular MP block within an expanded campaign, including AO2.
+
+    AO2 embeds these exports between two other additions. Locate the first
+    new weapon class in the Regular layout, then verify the whole block using
+    resolved paths instead of assuming either a fixed index or a package tail.
+    """
+    anchors = [i+1 for i,e in enumerate(pk.exports) if e["name"] == NEW_CLASSES[0]
+               and pk.class_name(e) == "Class" and pk.full_name(i+1) == NEW_CLASSES[0]]
+    if not anchors:
+        return None
+    if len(anchors) != 1:
+        raise ValueError("Ambiguous MP weapon classes in SRGame.upk.")
+    first = anchors[0] - 317
+    block = range(first, first+sum(EXPECT_NEW.values()))
+    if first <= SRC_STOCK_EXPORTS or block[-1] > pk.expcount:
+        raise ValueError("Incomplete MP weapon exports in SRGame.upk.")
+    # Fingerprint of the verified Regular release. Include all references and
+    # non-art data, allowing the selected pack to replace the actual art/audio.
+    digest = hashlib.sha256()
+    for x in block:
+        e = pk.exports[x-1]
+        kind = pk.class_name(e)
+        names, refs, bulk, tfc = layout(pk, x)
+        if not all(0 <= a and 0 < n and a+n <= _tfc_size() for a,n in tfc):
+            raise ValueError("Invalid campaign texture range in "+pk.full_name(x))
+        nn, rr, raw = _canon(pk, x, names, refs, bulk)
+        fields = [_ref_text(pk, _i32(pk.data, e["entry"]+k)) for k in (0, 4, 8, 20)]
+        digest.update(repr((kind, pk.full_name(x), fields, rr)).encode("utf-8"))
+        if kind not in ART:
+            digest.update(repr(nn).encode("utf-8"))
+            digest.update(raw)
+    if digest.hexdigest() != "c3951574db647776649343f950c5d1769fd83dc80be5a20171fe467151a253c0":
+        raise ValueError("The existing MP weapon classes or bindings differ from MP Guns Regular.")
+    byname = {}
+    for i in range(SRC_STOCK_EXPORTS):
+        byname.setdefault(pk.full_name(i+1), i+1)
+    for c, prop, aidx, _, _, mod_txt in CDO_EDITS:
+        x = byname[c]
+        _check_target_tag(pk, _serial(pk, x), _tag_start(pk, x), c, prop, aidx, mod_txt)
+    return block
+
+
 def check_srgame(path, stock=None):
     """Re-reads a patched SRGame: every copy decodes to its source (names, object paths, the native data bar bulk offsets,
     each of which points at its own data), the bulk-offset scan of later header growths finds exactly those fields,
@@ -835,11 +880,15 @@ def startup_reps(pk):
     for c, (old, new) in FONT_CHARS.items():
         at = ch["val"] + 4 + 21 * ord(c)
         got = struct.unpack_from("<4iBi", d, at)
-        assert got == old, "font glyph %r is %s, want stock %s" % (c, got, old)
+        assert got in (old, new), "unexpected glyph %r in the selected HUD" % c
         struct.pack_into("<4iBi", out, at, *new)
     nt = _i32(d, tx["val"])
     pages = [_i32(d, tx["val"] + 4 + 4 * k) for k in range(nt)]
-    assert [pk.full_name(r) for r in pages] == [FONT + ".Texture2D_2", FONT + ".Texture2D_3"], "font pages"
+    existing = [pk.full_name(r) for r in pages]
+    primary = [FONT + ".Texture2D_2", FONT + ".Texture2D_3"]
+    if existing == primary + FONT_PAGES:
+        return {} if out == d else {i: lambda off: bytes(out)}
+    assert existing == primary, "font pages"
     add = []
     for p in FONT_PAGES:
         r = next(i_ + 1 for i_ in range(len(pk.exports)) if pk.full_name(i_ + 1) == p)
@@ -861,6 +910,11 @@ def check_startup(path):
     tx = next(t for t in tl if t["name"] == "Textures")
     for c, (old, new) in FONT_CHARS.items():
         assert struct.unpack_from("<4iBi", d, ch["val"] + 4 + 21 * ord(c)) == new, c
+    # An overhaul can bundle the full MP campaign without a separate archive.
+    # In that mode FONT_CHARS is empty, so check all 11 slots independently.
+    slots = _glyphs(pk)
+    coords = b"".join(struct.pack("<4iBi", *v) for v in slots.values())
+    assert hashlib.sha256(coords).hexdigest() == "f56e813f639bd33249bb64d9ded6b096cd56473297fb3db65a28f99d6abe8dcb", "MP glyphs"
     pages = [pk.full_name(_i32(d, tx["val"] + 4 + 4 * k)) for k in range(_i32(d, tx["val"]))]
     assert pages == [FONT + ".Texture2D_2", FONT + ".Texture2D_3"] + FONT_PAGES, pages
-    return "Startup_INT.upk: %s %d glyphs -> MP icons, pages %s" % (FONT, len(FONT_CHARS), ", ".join(p.split(".")[-1] for p in pages))
+    return "Startup_INT.upk: %s %d glyphs -> MP icons, pages %s" % (FONT, len(slots), ", ".join(p.split(".")[-1] for p in pages))

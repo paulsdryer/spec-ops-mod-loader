@@ -9,6 +9,7 @@ if not __debug__:
     raise RuntimeError("The MP Guns verifier requires Python assertions.")
 
 from overlay_merge import STAGING, Package, check_weapon_tables, data, game, require
+import overlay_merge
 import mp_guns as mp
 from skel_probe import read_props
 from stock import GAME, original_header
@@ -28,12 +29,23 @@ def package_path(root, filename):
     return path
 
 
-def package(path):
-    stock = game.npc.retail(path.name)
+def check_pack(current, stock, overhaul):
+    if overhaul:
+        overlay_merge.check_overhaul(current, stock)
+    else:
+        check_weapon_tables(current, stock)
+
+
+def package(path, overhaul=False, reuse_only=False):
     if not path.is_file():
-        return stock
+        return None if reuse_only else game.npc.retail(path.name)
     current = Package(path)
-    check_weapon_tables(current, stock)
+    if reuse_only and not any(e["name"] == mp.NEW_CLASSES[0] for e in current.exports):
+        return None
+    stock = game.npc.retail(path.name)
+    check_pack(current, stock, overhaul)
+    if overhaul and path.name.casefold() == CORE.casefold():
+        overlay_merge.normalize_beta(current, stock)
     return current
 
 
@@ -44,11 +56,15 @@ def prop(pk, i, key):
     return raw[tag["val"]:tag["end"]]
 
 
-def font(pk, name):
+def font(pk, name, reserve_mp=False):
     i, = [j for j, e in enumerate(pk.exports)
           if e["name"] == name.split(".")[-1] and pk.full_name(j+1) == name]
     pages = prop(pk, i, "Textures")
-    assert struct.unpack_from("<i", pages)[0] == 2
+    count = mp._i32(pages, 0)
+    if name == mp.FONT and reserve_mp:
+        assert count == 4 and [pk.full_name(r) for r in struct.unpack_from("<2i", pages, 12)] == mp.FONT_PAGES
+    else:
+        assert count == 2
     pixels = []
     for ref in struct.unpack_from("<2i", pages, 4):
         d = bytes(data(pk, ref-1))
@@ -57,10 +73,12 @@ def font(pk, name):
         flags, count, size, off = struct.unpack_from("<4i", d, start+20)
         assert flags == 0 and count == size and off == pk.exports[ref-1]["off"]+start+36
         pixels.append(d[start+36:start+36+size])
-    return prop(pk, i, "Characters"), pixels
+    chars = prop(pk, i, "Characters")
+    assert len(chars) == 4 + 21 * 256 and mp._i32(chars, 0) == 256
+    return chars, pixels
 
 
-def shared_font(core, hud):
+def shared_font(core, hud, overhaul=False):
     """Use one font for held weapons and pickups, keeping every selected icon."""
     updates = {}
     for i, e in enumerate(core.exports):
@@ -75,8 +93,27 @@ def shared_font(core, hud):
         updates[i] = lambda _, d=old: d.replace(PRIVATE.encode(), mp.FONT.encode())
     if updates:
         assert len(updates) == 2
+        idx, = [i for i,e in enumerate(hud.exports)
+                if e["name"] == mp.FONT.split(".")[-1] and hud.full_name(i+1) == mp.FONT]
+        reserve_mp = mp._i32(prop(hud, idx, "Textures"), 0) == 4
         icons = font(core, PRIVATE)
-        require(icons == font(hud, mp.FONT),
+        public = font(hud, mp.FONT, reserve_mp)
+        if overhaul and icons != public:
+            # A weapon pack can supply one page while its second page is
+            # untouched retail. Keep the overhaul's second page in that case.
+            # Verify every changed donor glyph/page survived the layer merge.
+            vanilla = font(game.npc.retail(HUD), mp.FONT)
+            def parts(pair):
+                chars, pages = pair
+                yield from pages
+                for j in range(256):
+                    if not (reserve_mp and chr(j) in mp.MP_SLOTS):
+                        yield chars[4+j*21:4+(j+1)*21]
+            require(all(donor in (stock, selected) for donor, stock, selected in
+                        zip(parts(icons), parts(vanilla), parts(public), strict=True)),
+                    "A weapon icon was lost while combining the selected pack and overhaul.")
+        else:
+            require(icons == public,
                 "The staged startup icons do not match the selected weapon pack.")
     return updates, hud
 
@@ -100,40 +137,66 @@ def write_package(pk, updates, target):
     target.write_bytes(raw)
 
 
-def apply(root):
+def apply(root, overhaul=False, reuse_only=False, total=3):
     root = private_stage(root)
     core_path, hud_path = package_path(root, CORE), package_path(root, HUD)
-    print("PROGRESS 1 3 Checking MP Guns sources", flush=True)
-    mp.bind(root, game.npc.retail(HUD))
-    mp.source()
-    core, hud = package(core_path), package(hud_path)
-    redirected, hud = shared_font(core, hud)
+    print(f"PROGRESS 1 {total} Checking MP Guns sources", flush=True)
+    if not reuse_only:
+        mp.bind(root, game.npc.retail(HUD))
+        mp.source()
+    core = package(core_path, overhaul, reuse_only)
+    if core is None:
+        return None
+    block = mp.existing_exports(core) if overhaul else None
+    if reuse_only and not block:
+        return None
+    hud = package(hud_path, overhaul)
+    redirected, hud = shared_font(core, hud, overhaul)
     with tempfile.TemporaryDirectory(dir=root, prefix=".mp_") as td:
         staged = Path(td)
-        print("PROGRESS 2 3 Combining weapon icons", flush=True)
-        icons = mp.startup_reps(hud)
+        print(f"PROGRESS 2 {total} Combining weapon icons", flush=True)
+        icons = {} if reuse_only else mp.startup_reps(hud)
         write_package(hud, icons, staged / HUD)
         mp.check_startup(staged / HUD)
         result = Package(staged / HUD)
         for i in range(hud.expcount):
             if i not in icons:
                 assert data(hud, i) == data(result, i)
-        print("PROGRESS 3 3 Adding 11 multiplayer weapons", flush=True)
-        edits, _ = mp.reps_for(core)
+        if block:
+            print(f"PROGRESS 3 {total} Reusing 11 verified campaign weapons", flush=True)
+            edits = {}
+        else:
+            print(f"PROGRESS 3 {total} Adding 11 multiplayer weapons", flush=True)
+            edits, _ = mp.reps_for(core)
         assert edits.keys().isdisjoint(redirected)
         edits.update(redirected)
-        write_package(core, edits, staged / CORE)
+        # A complete AO2 core can already be hundreds of MiB. Leave it in
+        # place if its class bindings and both weapon-font owners are ready.
+        rewrite = not block or edits or core.chunks
+        if rewrite:
+            write_package(core, edits, staged / CORE)
         before = core.expcount
-        del core
-        # The existing importer verifies every name, reference, mesh, texture
-        # and bulk offset as well as all 136 edited weapon properties.
-        report = mp.add_exports(str(staged / CORE))
-        merged = Package(staged / CORE)
-        assert merged.expcount == before + 359
+        if block:
+            merged = core
+            if rewrite:
+                merged = Package(staged / CORE)
+                assert merged.expcount == before
+                for i in range(before):
+                    expected = edits[i](merged.exports[i]["off"]) if i in edits else data(core, i)
+                    assert data(merged, i) == expected, core.full_name(i+1)
+            report = ["Reused existing MP Guns exports and verified 136 campaign properties."]
+            del core
+        else:
+            del core
+            # The existing importer verifies every name, reference, mesh, texture
+            # and bulk offset as well as all 136 edited weapon properties.
+            report = mp.add_exports(str(staged / CORE))
+            merged = Package(staged / CORE)
+            assert merged.expcount == before + 359
         for i, e in enumerate(merged.exports):
             if e["name"] in OWNERS:
                 assert prop(merged, i, "m_iconFontName")[4:-1] == mp.FONT.encode()
-        for target in (core_path, hud_path):
+        for target in ((core_path, hud_path) if rewrite else (hud_path,)):
             target.parent.mkdir(exist_ok=True, parents=True)
             os.replace(staged / target.name, target)
         return report

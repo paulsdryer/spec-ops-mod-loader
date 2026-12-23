@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.2
+Spec Ops: The Line for Windows  |  Version 1.0.16
 
 INSTALL
 
@@ -36,13 +36,72 @@ Drag a mod onto the window or use Add files or Add folder. You can also put
 mod archives in a Mods folder beside the EXE and click Refresh. A new library
 starts empty. Download your mods separately and keep their files available.
 
+If an import is marked Unavailable, reconnect its drive or return the file
+to its original location, then click Refresh. To remove an inactive entry,
+right-click it and choose Forget imported file. This leaves the source intact.
+Refresh remembers selected variants while a drive is disconnected.
+If a selected pack goes offline, choosing a different weapon set or another
+outfit for the same slot still clears the previous choice for recognized packs.
+If a pack is offline when the loader opens, this requires a saved file hash
+that identifies the installed pack in the catalog.
+If you see a previous version, the source changed or the loader cannot
+verify an older installation. Your installed files remain active. Check
+your source, click Refresh and reselect the version you want to use.
+If the library cannot be saved, close other programs using Library.txt
+and retry. If Restore succeeds with a locked selection record, release
+the lock on Installed.txt and click Refresh to clear the old selection. Check your choices after Refresh. Empty imports stay
+unchecked. Review counts identical copies with the same variant and
+destinations once. Files with different destinations are kept separately.
+
+Finish editing mod files before selecting them. Click Refresh after edits. If a source changes or goes
+offline during installation, skip that mod or cancel and click Refresh.
+The free space estimate counts an included weapon preset only once.
+
 Select the entire set you want active. Click Install selected, review the
 list and confirm. Wait for verification, then launch the game normally.
 For model or weapon changes, load a fresh checkpoint.
 
 To change one mod, keep the others checked. Unselect all clears pending
 selections without changing installed files. Restore returns managed files
-to their state before the first managed installation.
+to their backed-up state. Once a mod releases a settings file, later
+edits to it are preserved through other switches and Restore.
+
+Fast Launch accepts the verified original splash and can replace a
+loader-managed splash when its original backup is available. The loader
+checks the original backups again before removing returned movies or
+the splash. If it reports missing or damaged backup records,
+keep the entire backup folder and locate any moved files before retrying.
+
+SHARED PACKAGES
+
+Two checked mods can still conflict. Review shows which choices overlap
+and lets you choose a mod to skip before the game files change.
+
+Select one overhaul, one primary weapon pack and your squad looks in
+any order. MP Guns In All Modes is a separate option. The loader stages
+the overhaul first, applies compatible models, weapon art, sounds and
+labels, then combines the campaign loadouts and controller icons.
+The overhaul keeps unrelated missions, difficulty and co-op settings.
+
+Imported squads can carry separate storm gear for Walker, Adams and
+Lugo in Chapters 1 and 9. The loader checks the attachments against
+the original characters before combining them with an overhaul.
+
+MP Guns uses the regular third-person campaign option. AO2 already
+contains these weapon classes. Compatible selections reuse them.
+Start from a fresh checkpoint to check pickups and enemy loadouts.
+If two scripts or object tables cannot be combined, review the conflict
+and skip one of the listed mods or cancel the installation.
+
+AO2 Filters, My mix and No Hat for Lugo can share SRGame.upk. Add the
+original mod archives and select them together. The loader merges the
+compatible changes into a single core and keeps soundtrack maps in DLC1.
+One compatible weapon pack can also add its HUD icons to the shared core.
+
+When the loader identifies the source of a conflict, the Skip list shows
+the affected mods. Cancel leaves the current installation in place.
+Unsupported additions and incompatible edits to the same object can
+still require a choice. Keep the originals for reinstallation.
 
 COMPATIBILITY
 
@@ -84,6 +143,42 @@ installer scripts, split archives and arbitrary package edits are unsupported.
 Some conversions require an exact mod version and verified game originals.
 The loader cannot remove the game's 32-bit memory limit. The author of
 High Resolution Textures 0.8.9 reports crashes near the end of Roofs.
+
+LIBRARY AND SELECTION WARNINGS
+
+If the loader cannot read Installed.txt or InstalledTargets.tsv, it pauses
+installation. Close the program holding the file, click Refresh and review
+your selections. If you opened the loader during the lock, Refresh restores
+your installed selections and keeps the changes you made while waiting.
+A newly selected outfit or weapon pack replaces the old one. Unselect all
+clears the pending selection and prevents automatic reselection.
+
+If another loader window changes the installed setup during Review or staging,
+click Refresh and check the current choices before you try again. The same
+check protects Restore. When an import is forgotten in one window, Refresh
+updates the others. Forget leaves the original mod files on your computer.
+
+If Library.txt is locked, the loader can show imports from the last successful
+scan stored in Library.lastgood.txt. Close the program holding the file and
+click Refresh to save new imports. Repair any invalid lines shown in the
+status message. While a line is invalid, the recovery copy keeps earlier
+valid imports alongside new ones. Use Forget to remove an import from
+both lists. A valid empty list clears inactive imports from recovery.
+
+Keep this window open until Refresh saves any new imports. Reconnect offline
+sources and refresh again. If the backup is busy, the latest list is kept in
+Library.lastgood.txt.pending until a refresh can update the regular backup.
+
+If Library.txt is missing, the loader tries to restore the last saved list.
+It can also reconnect verified installed imports after a library lock.
+Keep the original mod files where you imported them. If Forget reports a
+locked library or fallback, close the program using that file and retry.
+
+If you skip an installed mod after Review, confirm its deactivation or cancel
+to keep the current setup. If Installed.txt or InstalledTargets.tsv is locked,
+release it and click Refresh before installing.
+If the full selection cannot be verified, check every mod you want to keep.
+Installing a new selection removes any active mods you leave out.
 
 RECOVERY AND REMOVAL
 

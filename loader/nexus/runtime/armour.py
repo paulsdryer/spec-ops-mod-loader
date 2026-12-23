@@ -180,9 +180,9 @@ def extend(host, donor, stock, name):
     count = donor.expcount-old
     shift = host.expcount-old
     pf = host.flags_pos
-    require(host.hdrsize-host.depoff == 4*host.expcount and
-            not any(host.data[host.depoff:host.hdrsize]) and
-            struct.unpack_from('<3i', host.data, pf+64) == (1, host.expcount, host.namecount) and
+    from overlay_merge import mission_padding
+    padding = mission_padding(host, stock)
+    require(not any(host.data[host.depoff:host.hdrsize]) and
             struct.unpack_from('<4i', host.data, pf+32) == (host.hdrsize, 0, 0, 0),
             'Unsupported host dependency or generation table for armour.')
     names = donor.data[stock.impoff:donor.impoff]
@@ -190,7 +190,7 @@ def extend(host, donor, stock, name):
             s.casefold() for s in host.names), 'Duplicate armour names in '+name)
     patches = _meshes(donor, stock, shift)
     extra = b''.join(_entry(donor, i, old, host.namecount) for i in range(old, donor.expcount))
-    growth = len(names)+len(extra)+4*count
+    growth = len(names)+len(extra)+4*count+padding
     require(host.hdrsize+growth < len(host.data), 'Missing host serial data.')
     buf = bytearray(game.npc.original_header(host))
     buf += host.data[host.nameoff:host.impoff] + names
@@ -198,6 +198,7 @@ def extend(host, donor, stock, name):
     buf += bytes(4*(host.expcount+count))
     buf += memoryview(host.data)[host.hdrsize+growth:]
     require(len(buf) == len(host.data), 'Invalid expanded header.')
+    struct.pack_into('<2i', buf, pf+68, host.expcount, host.namecount)
     for pos, delta in ((8, growth), (pf+4, count), (pf+12, count),
                        (pf+16, len(names)), (pf+24, len(names)), (pf+28, len(names)+len(extra)),
                        (pf+32, growth), (pf+68, count), (pf+72, count)):
@@ -227,7 +228,7 @@ def verify(result, host, donor, stock):
     shift = host.expcount-old
     require(result.names == host.names + donor.names[stock.namecount:] and
             result.imports == host.imports and result.expcount == donor.expcount+shift and
-            result.hdrsize == host.hdrsize+donor.hdrsize-stock.hdrsize and
+            result.hdrsize == host.depoff+4*host.expcount+donor.hdrsize-stock.hdrsize and
             not any(result.data[result.depoff:result.hdrsize]), 'Unexpected combined armour tables.')
     for i in range(old, donor.expcount):
         j = i+shift

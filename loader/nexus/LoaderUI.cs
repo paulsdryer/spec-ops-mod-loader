@@ -117,6 +117,14 @@ namespace LineLoader {
         internal Action SelectionChanged;
         internal string ChangeNotice="";
         internal static string Choose(List<Item> rows, HashSet<string> chosen, Item item){
+            if(item.PreviousInstall)return item.Detail;
+            if(item.Unavailable)return "Source unavailable. Reconnect it and click Refresh.";
+            if(item.EmptyImport)return item.Detail;
+            return ApplyChoice(rows,chosen,item);
+        }
+        // A retained choice can temporarily be offline. Apply the usual
+        // exclusivity rules without admitting new unavailable sources.
+        internal static string ApplyChoice(List<Item> rows,HashSet<string> chosen,Item item){
             string notice="";
             if(item.OutfitSlots!=0){
                 var replaced=new List<string>();
@@ -137,24 +145,11 @@ namespace LineLoader {
                        Intake.CampaignOption(other.Variant)&&(other.Variant==Intake.CampaignAll)!=(item.Variant==Intake.CampaignAll))
                         chosen.Remove(Id(other));
             }
-            if(item.Full){
-                var paths=new HashSet<string>(item.Targets??new string[0],StringComparer.OrdinalIgnoreCase);
-                var packages=new HashSet<string>(paths.Where(k=>k.EndsWith(".upk",StringComparison.OrdinalIgnoreCase))
-                    .Select(k=>System.IO.Path.GetFileName(k)),StringComparer.OrdinalIgnoreCase);
-                int count=0;
-                foreach(var row in rows){
-                    if(!chosen.Contains(Id(row))||Id(row)==Id(item)||row.Extension==Extras.Fast)continue;
-                    if(row.Buttons||(!row.WeaponSet&&!row.Full&&row.Extension==null&&
-                        ((row.LibraryPack&&row.IncludesSquad)||Service.SkinMaps(row.Targets))))continue;
-                    if(row.Targets!=null&&row.Targets.Length>0&&row.Targets.All(p=>p.StartsWith("Movies/")))continue;
-                    if(row.Full||(row.LibraryPack&&row.Extension==null)||row.WeaponSet||row.Multiplayer||
-                       (row.Targets!=null&&row.Targets.Any(p=>paths.Contains(p)||packages.Contains(System.IO.Path.GetFileName(p)))))
-                        if(chosen.Remove(Id(row)))count++;
-                }
-                if(count!=0)notice="Full overhaul selected. Unchecked "+count+" overlapping selections. Review before installing.";
-            }else if(item.WeaponSet&&!item.IncludesSquad){
+            // Overlap is decided by the same planner in either click order.
+            // Keep possible layers checked until the user sees the conflict.
+            if(!item.Full&&item.WeaponSet&&!item.IncludesSquad){
                 foreach(var previous in rows){
-                    if(!previous.WeaponSet||previous.IncludesSquad||Id(previous)==Id(item))continue;
+                    if(previous.Full||!previous.WeaponSet||previous.IncludesSquad||Id(previous)==Id(item))continue;
                     if(chosen.Remove(Id(previous)))notice="Weapon selection changed. Unchecked "+previous.Title+".";
                 }
             }
@@ -162,6 +157,7 @@ namespace LineLoader {
             return notice;
         }
         internal Action<Item> ForgetImport;
+        internal Action<string> UserUnchecked;
         internal bool Locked, Loading;
         int first,focus,hot=-1,grip;
         bool sliding;
@@ -188,11 +184,69 @@ namespace LineLoader {
             title=PaintKit.Type(S(15),true);sub=PaintKit.Type(S(13),false);small=PaintKit.Type(S(12),true);
             Invalidate();
         }
+        // A disconnected source only knows its installed keys. Keep pending
+        // choices as visible, removable offline rows until the source returns.
+        internal HashSet<string> Reconcile(List<Item> rows,HashSet<string> selected) {
+            var ci=StringComparer.OrdinalIgnoreCase;
+            var revised=new HashSet<string>(ci);
+            if(selected.Count==0)return revised;
+            var current=rows.Where(x=>!x.PreviousInstall).ToLookup(x=>x.Path,ci);
+            var keys=rows.Where(x=>!x.PreviousInstall).ToLookup(Id,ci);
+            var previous=new HashSet<string>(rows.Where(x=>x.PreviousInstall).Select(x=>x.Path),ci);
+            foreach(var group in Rows.Where(x=>!x.PreviousInstall&&selected.Contains(Id(x))).GroupBy(x=>x.Path,ci)){
+                var source=current[group.Key];
+                var offline=source.FirstOrDefault(x=>x.Unavailable);
+                // Locally discovered files under Mods have no saved placeholder.
+                bool missing=!source.Any()&&!previous.Contains(group.Key);
+                int position=offline==null ? rows.Count : rows.IndexOf(offline);
+                if(offline!=null && !offline.Active && offline.Variant==null && !selected.Contains(Id(offline)))
+                    rows.RemoveAt(position);
+                foreach(var prior in group){
+                    var match=keys[Id(prior)].FirstOrDefault();
+                    if(offline!=null || missing){
+                        if(match==null){
+                            match=new Item{Path=prior.Path,Key=Id(prior),Variant=prior.Variant,Title=prior.Title,
+                                Unavailable=true,Detail=missing?"Unavailable. Restore this file and click Refresh.":offline.Detail};
+                            rows.Insert(position++,match);
+                        }
+                        // Keep the last known selection rules while the source is
+                        // unavailable. Choosing another pack must still replace it.
+                        // A freshly verified offline record can now have rules that
+                        // were unavailable while the companion file was locked.
+                        if(!match.Active||(!match.WeaponSet&&!match.IncludesSquad&&!match.Full&&match.OutfitSlots==0)){
+                            match.OutfitSlots=prior.OutfitSlots;
+                            match.WeaponSet=prior.WeaponSet;
+                            match.IncludesSquad=prior.IncludesSquad;
+                            match.Full=prior.Full;
+                        }
+                        match.Targets=prior.Targets;
+                        match.PreviewHash=prior.PreviewHash;
+                        match.PreviewStamp=prior.PreviewStamp;
+                        match.InstalledHash=prior.InstalledHash;
+                        match.ReviewRequired=prior.ReviewRequired;
+                        continue;
+                    }
+                    // A replacement archive can lose an option, collapse to a
+                    // single option, or reuse a label for different game files.
+                    // Check the preview digest too when a variant was previewed
+                    // by content. The same INI path can carry different settings.
+                    if(match==null || match.EmptyImport || (match.ReviewRequired&&!prior.ReviewRequired) ||
+                        (prior.PreviewHash!=null && prior.PreviewHash!=match.PreviewHash) ||
+                        (prior.PreviewStamp!=null && prior.PreviewStamp!=match.PreviewStamp) ||
+                        (prior.Targets!=null && (match.Targets==null ||
+                            !new HashSet<string>(prior.Targets,ci).SetEquals(match.Targets)))){
+                        selected.Remove(Id(prior));
+                        revised.Add(group.Key);
+                    }
+                }
+            }
+            return revised;
+        }
         internal void Replace(List<Item> rows,HashSet<string> selected,string jump) {
             string previous=focus<Rows.Count?Id(Rows[focus]):null;
             Rows=rows;
             Chosen.Clear();
-            foreach(var item in Rows)if(selected.Contains(Id(item)))Chosen.Add(Id(item));
+            foreach(var item in Rows)if(!item.EmptyImport&&!item.PreviousInstall&&selected.Contains(Id(item)))Chosen.Add(Id(item));
             focus=Math.Max(0,rows.FindIndex(delegate(Item item){return String.Equals(Id(item),jump??previous,StringComparison.OrdinalIgnoreCase);}));
             hot=-1;tip.SetToolTip(this,"");ScrollTo(first);
             if(jump!=null || previous!=null)Reveal();
@@ -206,13 +260,17 @@ namespace LineLoader {
             if(Locked || i<0 || i>=Rows.Count)return;
             focus=i;Reveal();
             string key=Id(Rows[i]);
-            ChangeNotice=Chosen.Remove(key)?"":Choose(Rows,Chosen,Rows[i]);
+            if(Chosen.Remove(key)){
+                ChangeNotice="";
+                if(UserUnchecked!=null)UserUnchecked(key);
+            }else ChangeNotice=Choose(Rows,Chosen,Rows[i]);
             Notify();
             ChangeNotice="";
         }
         internal void UnselectAll() {
             if(Locked || Chosen.Count==0)return;
             Chosen.Clear();
+            if(UserUnchecked!=null)UserUnchecked(null);
             ChangeNotice="Selection cleared. Installed mods are unchanged.";
             Notify();
             ChangeNotice="";
@@ -309,7 +367,9 @@ namespace LineLoader {
                 if(chosen || hot==i)PaintKit.Fill(g,row,chosen?(i==hot?PaintKit.C(42):PaintKit.Chosen):PaintKit.Hover);
                 if(i>first)PaintKit.Fill(g,new Rectangle(0,top,Width,1),PaintKit.C(45));
                 var box=new Rectangle(S(18),cy-S(9),S(18),S(18));
-                if(chosen) {
+                if(item.PreviousInstall) {
+                    PaintKit.Fill(g,new Rectangle(box.Left,cy-S(1),box.Width,S(2)),PaintKit.Faint);
+                } else if(chosen) {
                     PaintKit.Fill(g,box,PaintKit.White);
                     PaintKit.Glyph(g,"check",Rectangle.Inflate(box,-S(1),-S(1)),PaintKit.Black);
                 } else PaintKit.Outline(g,box,i==hot?PaintKit.White:PaintKit.Faint);
@@ -351,6 +411,10 @@ namespace LineLoader {
         internal readonly Library List=new Library();
         readonly ToolTip tips=new ToolTip {AutomaticDelay=430,AutoPopDelay=14000};
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=55};
+        Service.SelectionState displayed;
+        bool initialSelection=true;
+        readonly HashSet<string> startupExcluded=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> savedImports=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> remembered=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly List<Font> faces=new List<Font>();
         Font brand,section,body,button,caption;
@@ -407,18 +471,29 @@ namespace LineLoader {
             mini.Click+=delegate {WindowState=FormWindowState.Minimized;};
             maxi.Click+=delegate {ToggleMax();};quit.Click+=delegate {Close();};
             AddFiles.Click+=delegate {PickFiles();};AddFolder.Click+=delegate {PickFolder();};
+            List.UserUnchecked=delegate(string key){
+                if(!initialSelection)return;
+                if(key==null){initialSelection=false;startupExcluded.Clear();}
+                else startupExcluded.Add(key);
+            };
             UnselectButton.Click+=delegate {List.UnselectAll();};
             RefreshList.Click+=delegate {Scan(new string[0],"",false);};
             Install.Click+=delegate {Review();};RestoreButton.Click+=delegate{ReviewRestore();};
-            List.SelectionChanged=delegate {Result=List.ChangeNotice;UpdateActions();};
+            List.SelectionChanged=delegate {Result=(displayed==null?null:displayed.RetryNotice)??List.ChangeNotice;UpdateActions();};
             List.ForgetImport=delegate(Item row){
                 if(Busy)return;
                 if(List.Rows.Exists(x=>x.Active && String.Equals(x.Path,row.Path,StringComparison.OrdinalIgnoreCase))){
                     Result="Uninstall this mod before forgetting it.";Invalidate();return;
                 }
                 try{
-                    Service.Forget(row.Path);
+                    if(displayed==null||displayed.Uncertain){
+                        Result="Cannot confirm installed mods. Check Installed.txt and click Refresh before forgetting imports.";
+                        Invalidate();return;
+                    }
+                    Service.Forget(row.Path,displayed);
                     remembered.Remove(row.Path);
+                    foreach(var item in List.Rows.Where(x=>String.Equals(x.Path,row.Path,StringComparison.OrdinalIgnoreCase)))
+                        List.Chosen.Remove(Library.Id(item));
                     Scan(new string[0],"Import forgotten. Files in the game folder and Mods folder stay listed.",false);
                 }catch(Exception ex){Problem("Could not update library",ex.Message);}
             };
@@ -550,7 +625,8 @@ namespace LineLoader {
             if(!initialized)return;
             AddFiles.Enabled=AddFolder.Enabled=RefreshList.Enabled=RestoreButton.Enabled=!Busy;
             List.Locked=Busy;List.TabStop=!Busy;
-            UnselectButton.Enabled=Install.Enabled=!Busy && List.Chosen.Count>0;
+            UnselectButton.Enabled=!Busy && List.Chosen.Count>0;
+            Install.Enabled=UnselectButton.Enabled && (displayed==null||displayed.RetryNotice==null);
             Invalidate();List.Invalidate();
         }
         static string Compact(string value) {
@@ -559,40 +635,104 @@ namespace LineLoader {
         }
         internal void Scan(string[] paths,string after,bool clear) {
             if(Busy)return;
-            var changed=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
-            var inputs=new List<string>(remembered);
+            var changed=new HashSet<string>(paths.Select(p=>p.TrimEnd('\\','/')),StringComparer.OrdinalIgnoreCase);
+            // Only initialize checks on the first readable scan or after our
+            // own transaction. An explicit empty selection must stay empty.
+            if(clear)startupExcluded.Clear();
+            bool initialize=clear||initialSelection;
+            var pending=new HashSet<string>(remembered,StringComparer.OrdinalIgnoreCase);
+            var inputs=new List<string>(pending);
             foreach(string path in changed)if(!remembered.Contains(path))inputs.Add(path);
             var keep=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if(!clear)keep.UnionWith(List.Chosen);
             List.Loading=true;
-            Run<List<Item>>("Scanning for mods",delegate(Action<string> status) {return Service.Scan(inputs.ToArray(),status);},
+            Run<List<Item>>("Scanning for mods",delegate(Action<string> status) {return Service.ScanPending(inputs.ToArray(),status,pending);},
                 delegate(List<Item> rows) {
-                    remembered.UnionWith(changed);
+                    displayed=Service.AtScan;
+                    var matched=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    // An entry removed from the shared library in a different
+                    // window is not a disconnected drive. Do not recreate its row.
+                    if(!Service.LibraryUnavailable&&!Service.LibraryUnsaved){
+                        var removed=new HashSet<string>(savedImports,StringComparer.OrdinalIgnoreCase);
+                        removed.ExceptWith(Service.SavedImports);
+                        removed.ExceptWith(rows.Select(row=>row.Path));
+                        foreach(var row in List.Rows.Where(row=>removed.Contains(row.Path)))
+                            keep.Remove(Library.Id(row));
+                        savedImports=new HashSet<string>(Service.SavedImports,StringComparer.OrdinalIgnoreCase);
+                    }
+                    else {
+                        // A cold start may see only the fallback. Those paths are already known.
+                        savedImports.UnionWith(Service.ObservedImports);
+                        remembered.ExceptWith(Service.ObservedImports);
+                    }
+                    var revised=List.Reconcile(rows,keep);
+                    // When startup records finally become readable, use the verified
+                    // install as a base. Replay only choices that survived validation.
+                    var deferred=initialize&&displayed.RetryNotice==null&&keep.Count!=0
+                        ? rows.Where(x=>!x.PreviousInstall&&!x.EmptyImport&&keep.Contains(Library.Id(x))).ToArray()
+                        : null;
                     string jump=null;active=0;
+                    int previous=0,unavailable=0;
                     string replaced="";
                     var additions=new List<Item>();
                     foreach(var row in rows) {
-                          if(row.Active){
-                              active++;
-                              if(clear || List.Rows.Count==0)keep.Add(Library.Id(row));
-                          }
-                        foreach(string path in changed) {
-                            if(String.Equals(path,row.Path,StringComparison.OrdinalIgnoreCase) ||
-                                (!String.IsNullOrEmpty(row.Path) && row.Path.StartsWith(path.TrimEnd('\\','/')+"\\",StringComparison.OrdinalIgnoreCase))) {
-                                string key=Library.Id(row);if(row.Variant==null)additions.Add(row);if(jump==null)jump=key;
-                            }
+                        if(row.Active)active++;
+                        // A historical row describes the installed files only. It
+                        // must never select a replacement that reused the path.
+                        if(row.PreviousInstall){previous++;continue;}
+                        if(row.Active&&initialize&&!startupExcluded.Contains(Library.Id(row))&&!revised.Contains(row.Path))
+                            keep.Add(Library.Id(row));
+                        // Importing an extracted folder must not reselect archives
+                        // inside it that were added separately on an earlier scan.
+                        if(changed.Contains(row.Path)) {
+                            bool first=matched.Add(row.Path);
+                            if(row.Unavailable){if(first)unavailable++;continue;}
+                            if(row.Variant==null&&!revised.Contains(row.Path))additions.Add(row);
+                            if(jump==null)jump=Library.Id(row);
                         }
                     }
+                    // Only genuinely new additions need replay. A locked reimport of a
+                    // saved path must respect Forget in another window.
+                    if(Service.LibraryUnavailable||Service.LibraryUnsaved)
+                        remembered.UnionWith(matched.Where(p=>!savedImports.Contains(p)));
+                    else remembered.Clear();
+                    if(deferred!=null)foreach(var item in deferred){
+                        string note=Library.ApplyChoice(rows,keep,item);
+                        if(note!="")replaced=note;
+                    }
+                    int empty=0,review=0;
                     foreach(var added in additions){
+                        if(added.EmptyImport){empty++;continue;}
+                        if(added.ReviewRequired){review++;continue;}
                         string note=Library.Choose(rows,keep,added);
                         if(note!="")replaced=note;
                     }
+                    initialSelection=initialize&&displayed.RetryNotice!=null;
+                    if(!initialSelection)startupExcluded.Clear();
                     List.Replace(rows,keep,jump);
                     Result=replaced!=""?replaced:after;
                     if(jump!=null && rows.Exists(x=>Library.Id(x)==jump && x.Variant!=null))
                         Result="Choose a variant from the imported archive.";
-                    if(changed.Count>0 && jump==null && String.IsNullOrEmpty(after))
-                        Result="Scan complete. Review the mods in your library.";
+                    if(review>0)Result="Review required for "+review+(review==1?" import. ":" imports. ")+Result;
+                    if(empty>0)Result="No supported mod files in "+empty+(empty==1?" import. ":" imports. ")+Result;
+                    if(revised.Count>0)
+                        Result="Options changed. Review the selection for "+(revised.Count==1?
+                            Path.GetFileName(revised.First()):revised.Count+" imports")+". "+Result;
+                    if(previous>0 && revised.Count==0)
+                        Result="Installed options changed. Review unchecked entries. "+Result;
+                    if(unavailable>0)
+                        Result=unavailable+(unavailable==1?" import unavailable. ":" imports unavailable. ")+
+                            "Check the source and click Refresh. "+Result;
+                    int skipped=changed.Count-matched.Count;
+                    if(skipped>0 && String.IsNullOrEmpty(after)){
+                        if(jump==null)Result=changed.All(Service.Unsupported)?
+                            "No mods added. Unsupported file type.":"No mods added. Check the file type and source location.";
+                        else Result="Skipped "+skipped+" unsupported or unavailable "+(skipped==1?"item.":"items.")+
+                            (String.IsNullOrEmpty(Result)?"":" "+Result);
+                    }
+                    if(!String.IsNullOrEmpty(Service.ScanNotice))Result=Service.ScanNotice+" "+Result;
+                    if(Service.LibraryUnsaved)
+                        Result="Library.txt changed or is read-only. Close other programs and click Refresh to save imports. "+Result;
                     UpdateActions();
                 },false);
         }
@@ -618,24 +758,40 @@ namespace LineLoader {
         }
         void Review() {
             if(Busy)return;
+            if(displayed!=null&&displayed.RetryNotice!=null){
+                Result=displayed.RetryNotice;Invalidate();return;
+            }
             var chosen=Selected();if(chosen.Length==0)return;
+            bool confirmed=false;
             var batch=new Service.Batch(chosen,(options,reason)=>
                 (Item)Invoke((Func<Item>)delegate{
                     string prior=progress;progress="Waiting for your choice";
-                    try{return AskSkip(options,reason);}finally{progress=prior;}
-                }));
+                    try{
+                        var omit=AskSkip(options,reason);
+                        // A staging conflict can change the selection after Review.
+                        // Before Review, the normal deactivation list covers this.
+                        if(confirmed&&omit!=null&&omit.Active&&!Confirm("Deactivate installed mod?",
+                            "Skipping this mod will deactivate its installed version."+Environment.NewLine+
+                            Service.Label(omit,List.Rows)+Environment.NewLine+Environment.NewLine+
+                            "Continue without it? Cancel keeps your current setup."))return null;
+                        return omit;
+                    }finally{progress=prior;}
+                }),displayed);
             Run<string>("Checking selection",delegate(Action<string> status){return batch.Review(status);},
                 delegate(string summary) {
                     if(summary==null){Result="Installation cancelled. No files changed.";Invalidate();return;}
                     chosen=batch.Items;
                     if(batch.Skipped.Count>0)summary+="\r\n\r\nSkipped for this install\r\n"+String.Join("\r\n",batch.Skipped);
-                    if(chosen.Any(c=>c.Full)){
-                        var off=List.Rows.Where(m=>m.Active&&!chosen.Contains(m)).ToArray();
-                        if(off.Length>0)summary+="\r\n\r\nThis will deactivate "+off.Length+" previous selections. Their archives stay in your library.";
+                    var off=List.Rows.Where(m=>m.Active&&!chosen.Contains(m)).ToArray();
+                    if(off.Length>0){
+                        summary+="\r\n\r\nThis will deactivate "+off.Length+(off.Length==1?" installed option.":" installed options.")+
+                            "\r\n"+String.Join("\r\n",off.OrderByDescending(m=>m.PreviousInstall).Take(4).Select(m=>Service.Label(m,List.Rows)));
+                        if(off.Length>4)summary+="\r\nPlus "+(off.Length-4)+" more.";
                     }
                     string ask="Install "+chosen.Length+(chosen.Length==1?" selected mod?":" selected mods?")+"\r\n\r\n"+summary+
                         "\r\n\r\nGame folder\r\n"+Service.Game;
                     if(!Confirm("Review installation",ask)){Result="Install cancelled.";Invalidate();return;}
+                    confirmed=true;
                     Run<string>("Installing mods",delegate(Action<string> status){return batch.Install(status);},
                         delegate(string text){
                             if(text==null){Result="Installation cancelled. No files changed.";Invalidate();return;}
@@ -650,9 +806,10 @@ namespace LineLoader {
         }
         void ReviewRestore() {
             if(Busy)return;
+            var expected=displayed;
             string line=active==0?"":("\r\n\r\n"+active+(active==1?" mod marked as installed":" mods marked as installed"));
             if(!Confirm("Restore previous setup","Restore the backed-up game files?"+line+"\r\n\r\nGame folder\r\n"+Service.Game))return;
-            Run<string>("Restoring files",delegate(Action<string> status){return Service.Restore(status);},
+            Run<string>("Restoring files",delegate(Action<string> status){return Service.RestoreChecked(status,expected);},
                 delegate(string text){Scan(new string[0],String.IsNullOrWhiteSpace(text)?"Restore complete.":text,true);},true);
         }
         protected override void OnPaint(PaintEventArgs e) {
@@ -671,7 +828,7 @@ namespace LineLoader {
             PaintKit.Text(g,drag?"Release to add mods":"Drop mods here",body,new Rectangle(left,drop.Y+S(21),room,S(26)),PaintKit.White);
             PaintKit.Text(g,"ZIP, 7Z, RAR, UPK, INI, INT or folders",caption,new Rectangle(left,drop.Y+S(47),room,S(23)),PaintKit.Soft);
             PaintKit.Text(g,"Mod library",section,new Rectangle(x,S(191),S(134),S(44)),PaintKit.White);
-            string count=List.Rows.Count+" available    /    "+active+" installed";
+            string count=List.Rows.Count(m=>!m.Unavailable&&!m.EmptyImport&&!m.PreviousInstall)+" available    /    "+active+" installed";
             PaintKit.Text(g,count,caption,new Rectangle(x+S(136),S(196),S(240),S(39)),PaintKit.Soft);
             PaintKit.Fill(g,foot,PaintKit.Header);
             PaintKit.Fill(g,new Rectangle(0,foot.Top,w,1),PaintKit.Stroke);

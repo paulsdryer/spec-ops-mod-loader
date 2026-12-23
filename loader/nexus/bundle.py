@@ -33,15 +33,15 @@ def stage():
     manifest=''.join(sha(files[k].read_bytes())+'  '+k+'\n' for k in sorted(files)).encode('ascii')
     # Keep the reviewed runtime and tools byte-identical. A runtime change
     # requires a new review and a deliberate update of this digest.
-    if len(files)!=579 or sha(manifest)!='1a1131b85b10ed2dda69421a6b50f1f387a7ecf62c92e3cb764293a2b5516318':
+    if len(files)!=579 or sha(manifest)!='1b858440c4a5e6f84c70d2b5e60e33a1c3bbe1eddf977c99d15c2d50ca4dd02d':
         sys.exit('Runtime contents differ from the reviewed file list.')
     (D/'Runtime.sha256').write_bytes(manifest)
     (D/'Version.cs').write_text('''using System.Reflection;
 [assembly: AssemblyTitle("Spec Ops Mod Loader")]
 [assembly: AssemblyProduct("Spec Ops Mod Loader")]
 [assembly: AssemblyDescription("Local mod manager for Spec Ops: The Line")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.16.0")]
+[assembly: AssemblyFileVersion("1.0.16.0")]
 ''')
     csc=Path('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe')
     subprocess.run([str(csc),'/nologo','/optimize+','/platform:anycpu','/target:winexe','/r:System.dll','/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.IO.Compression.dll','/resource:../extensions/Supported.tsv,Supported','/resource:Catalog.tsv,Catalog','/resource:../Known.txt,Known','/resource:../../labels/current/Changes.tsv,Labels','/resource:Runtime.sha256,RuntimeHashes','/win32icon:../../selector/Squad.ico','/out:'+str(out/exe),'Version.cs','Program.cs','Engine.cs','Extras.cs','LoaderUI.cs','Intake.cs','Shade.cs','RuntimeIntegrity.cs'],cwd=D,check=True)

@@ -59,6 +59,8 @@ namespace LineLoader
             "Config/DefaultWeaponHard.ini","Config/DefaultWeaponInsane.ini","Config/DefaultWeaponEasy.ini",
             "Config/DefaultCompat.ini","Config/BranchEngine.ini"};
         internal static readonly string[] Synced={"DataStore","Pawn","PawnHard","PawnInsane","Weapon","WeaponEasy","WeaponHard","WeaponInsane"};
+        static readonly HashSet<string> DefaultConfig=new HashSet<string>(Synced.Select(n=>"Config/Default"+n+".ini"),StringComparer.OrdinalIgnoreCase);
+        internal static bool SyncDefault(string rel){return DefaultConfig.Contains(rel);}
         static readonly HashSet<string> RuntimeConfig=new HashSet<string>(Synced.Concat(new[]{"Engine","AI_Tuning","Difficulty","Compat","PawnEasy"}).SelectMany(n=>new[]{"Config/SR"+n+".ini","Generated/Config/SR"+n+".ini"}),StringComparer.Ordinal);
         internal static bool Runtime(string rel){return RuntimeConfig.Contains(rel);}
         internal static bool Settings(string rel){return Runtime(rel)||IniFiles.Contains(rel,StringComparer.Ordinal);}
@@ -231,9 +233,13 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
 
         public static void Extract(string path, Dictionary<string, string> index, string buildRoot, Action<string> status, string variant)
         {
+            Extract(path,index,buildRoot,status,variant,null);
+        }
+        internal static void Extract(string path, Dictionary<string, string> index, string buildRoot, Action<string> status, string variant, Dictionary<string,string> reviewed)
+        {
             Check(index != null && index.Count > 0, "Choose at least one package to stage.");
             Check(!String.IsNullOrWhiteSpace(buildRoot), "No staging folder was provided.");
-            Read(path, new Dictionary<string,string>(index, CI), Path.GetFullPath(buildRoot), status, variant, null);
+            Read(path, new Dictionary<string,string>(index, CI), Path.GetFullPath(buildRoot), status, variant, null,null,reviewed);
         }
 
         static void Check(bool ok, string message)
@@ -283,6 +289,9 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                 if(MpRegular && !(parts.Length==2&&(CI.Equals(parts[0],"CookedPCConsole Files (Regular Version)")||
                     CI.Equals(parts[0],"Config (Steam Folder) Files"))))return e;
                 string leaf = parts[parts.Length-1], ext = Path.GetExtension(leaf);
+                // File managers add these even to otherwise plain settings folders.
+                // Keep the validated entry in stream order, but never give it a destination.
+                if(Metadata(leaf))return e;
                 if(CI.Equals(ext,".TFCMapping")||CI.Equals(leaf,"GameProfile.IdRemappings.xml")||
                     CI.Equals(leaf,"GameProfile.xml")||CI.Equals(leaf,"PackageExtensions.xml")||CI.Equals(leaf,"ObjectDescriptors.xml")||
                     CI.Equals(leaf,"ObjectDescriptors.descriptor"))
@@ -651,7 +660,7 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
         }
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, out FileInfoNative info);
-        static FileStream Input(string path)
+        internal static FileStream Input(string path)
         {
             NoLinks(path);
             var fs = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536);
@@ -660,6 +669,39 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                 (info.attrs & (uint)(FileAttributes.Device | FileAttributes.ReparsePoint)) == 0) return fs;
             fs.Dispose();
             throw new InvalidDataException("Cannot read linked or nonregular files: " + path);
+        }
+        static bool Metadata(string leaf)
+        {
+            return CI.Equals(leaf,"desktop.ini") || CI.Equals(leaf,"Thumbs.db") ||
+                   CI.Equals(leaf,"ehthumbs.db") || CI.Equals(leaf,".DS_Store");
+        }
+
+        // Only input failures are skippable. Never catch a staging write,
+        // disk space error or application callback in this handler.
+        static InvalidDataException ReadError(string path,Exception cause)
+        {
+            return new InvalidDataException("Cannot read "+Path.GetFileName(path)+
+                ". Check the source, close programs using it and click Refresh.",cause);
+        }
+        static FileStream Member(string path)
+        {
+            try{return Input(path);}
+            catch(IOException e){throw ReadError(path,e);}
+            catch(UnauthorizedAccessException e){throw ReadError(path,e);}
+        }
+        internal static void VisitSources(string path,Action<string,string> visit){
+            NoLinks(path);
+            int remaining=MaxEntries;
+            VisitChildren(path,"",visit,ref remaining);
+        }
+        static void VisitChildren(string path,string prefix,Action<string,string> visit,ref int remaining){
+            foreach(string child in Directory.EnumerateFileSystemEntries(path)){
+                NoLinks(child);
+                Check(--remaining>=0,"Too many files in this folder.");
+                string leaf=Path.GetFileName(child), name=prefix+leaf;
+                if(Directory.Exists(child))VisitChildren(child,name+"/",visit,ref remaining);
+                else if(!Metadata(leaf))visit(name,child);
+            }
         }
         static void Walk(Manifest m, string path, string prefix)
         {
@@ -672,12 +714,18 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                     m.Add(name,true,0,0);
                     Walk(m,child,name+"/");
                 }
+                else if(Metadata(Path.GetFileName(child)))
+                {
+                    // A file manager may hold these open. Count the validated
+                    // path and size without reading content that is never staged.
+                    m.Add(name,false,new FileInfo(child).Length,-1);
+                }
                 else using (var file = Input(child)) m.Add(name,false,file.Length,-1,null,file).Source=child;
             }
         }
 
         static Dictionary<string,string> Read(string path, Dictionary<string,string> selection, string root, Action<string> status,
-                                              string variant, List<string> choices,Action<long> measure=null)
+                                              string variant, List<string> choices,Action<long> measure=null,Dictionary<string,string> reviewed=null)
         {
             Check(!String.IsNullOrWhiteSpace(path),"No mod was selected.");
             path=Path.GetFullPath(path);
@@ -689,9 +737,16 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
             try
             {
                 bool folder=Directory.Exists(path);
+                Check(reviewed==null||folder,"The mod folder is unavailable. Reconnect it and click Refresh.");
                 using (var file=folder ? null : Input(path))
                 {
-                    if (folder) {m.FolderName=new DirectoryInfo(path).Name;Walk(m,path,"");}
+                    if (folder)
+                    {
+                        m.FolderName=new DirectoryInfo(path).Name;
+                        try{Walk(m,path,"");}
+                        catch(IOException e){if(selection==null)throw;throw ReadError(path,e);}
+                        catch(UnauthorizedAccessException e){if(selection==null)throw;throw ReadError(path,e);}
+                    }
                     else
                     {
                         string ext=Path.GetExtension(path).ToLowerInvariant();
@@ -788,9 +843,20 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
                         if (e.RetailHash==null && (e.Target==null || (selection!=null && e.Output==null))) continue;
                         if (e.Source!=null)
                         {
-                            using (var f=Input(e.Source))
+                            using (var f=Member(e.Source))
                             {
                                 Check(f.Length==e.Size,"Package changed during import.");
+                                if(reviewed!=null && e.Output!=null){
+                                    // Verify and copy through the same read handle, one file at a time.
+                                    string expected;
+                                    string actual;
+                                    try{actual=Service.DigestStream(f,e.Source,status);}
+                                    catch(IOException ex){throw ReadError(e.Source,ex);}
+                                    catch(UnauthorizedAccessException ex){throw ReadError(e.Source,ex);}
+                                    Check(reviewed.TryGetValue(e.Target,out expected)&&CI.Equals(actual,expected),
+                                          "Mod changed. Refresh and try again. "+Path.GetFileName(e.Source));
+                                    f.Position=0;
+                                }
                                 process(e,f);
                             }
                         }
@@ -838,7 +904,10 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
             uint crc=0xffffffffU;
             while (left!=0)
             {
-                int n=s.Read(buf,0,(int)Math.Min(buf.Length,left));
+                int n;
+                try{n=s.Read(buf,0,(int)Math.Min(buf.Length,left));}
+                catch(IOException ex){if(e.Source==null)throw;throw ReadError(e.Source,ex);}
+                catch(UnauthorizedAccessException ex){if(e.Source==null)throw;throw ReadError(e.Source,ex);}
                 Check(n>0,"Truncated package: "+e.Name);
                 if (e.Checksum.HasValue) for (int i=0;i<n;i++) crc=(crc>>8)^Crc[(crc^buf[i])&255];
                 if (!(output is MemoryStream)) output.Write(buf,0,n);
@@ -1028,8 +1097,14 @@ DLC/PCConsole/DLC1/UI_HUD_SP_COOP_DLC_SF.upk	29949	AFB031C9	ea0a9681e64e4c71c33a
             fs.Position=final+4;
             Check(r.ReadUInt32()==0,bad);
             int count=r.ReadUInt16();
-            Check(count>0 && count<=MaxEntries && count==r.ReadUInt16(),bad);
+            Check(count<=MaxEntries && count==r.ReadUInt16(),bad);
             long bytes=r.ReadUInt32(),start=r.ReadUInt32();
+            // A valid, empty ZIP has just the end record and an optional comment.
+            // Let the library report an empty import. Install still requires targets.
+            if(count==0){
+                Check(final==0 && start==0 && bytes==0,bad);
+                return;
+            }
             if(final>=76){
                 fs.Position=final-20;
                 if(r.ReadUInt32()==0x07064b50){

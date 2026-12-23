@@ -6,12 +6,12 @@ import struct
 import sys
 import tempfile
 
-from mp_overlay import CORE, HUD, apply, game, mp, package_path, private_stage
-from overlay_merge import Package, check_tables, check_weapon_tables, data, require, same
+from mp_overlay import CORE, HUD, apply, check_pack, game, mp, package_path, private_stage
+from overlay_merge import Package, check_tables, data, require, same
 from mp_tables import _append
 
 OFFLINE = "YGAMEINFO_OFFLINE_CONTENT_SF.upk"
-KINDS = {"SkeletalMesh", "Texture2D", "YFMODResource_FSB"}
+KINDS = mp.ART
 
 
 def identity(pk, x):
@@ -25,20 +25,18 @@ def content(pk, x):
     return (names, objects, raw[4:]), fields
 
 
-def transplant(core, donor, stock, output):
+def transplant(core, donor, stock, output, overhaul=False):
     """Replace only matching MP assets edited by the selected pack.
 
     Keep the campaign's classes, object graph, material bindings, audio event
     definitions, sockets, network indices and existing table positions.
     """
-    check_weapon_tables(donor, stock)
-    source = mp.source()
-    added = mp.new_exports(source)
-    start = core.expcount - len(added)
+    check_pack(donor, stock, overhaul)
+    added = mp.existing_exports(core)
+    require(added, "No verified campaign MP weapons in the staged core.")
     targets = {}
-    for index, original in enumerate(added, start+1):
+    for index in added:
         key = identity(core, index)
-        require(key == identity(source, original), "Unexpected campaign MP export order")
         if key[0] in KINDS:
             require(key not in targets, "Ambiguous campaign asset "+key[1])
             targets[key] = index
@@ -94,21 +92,27 @@ def transplant(core, donor, stock, output):
     return counts
 
 
-def run(path):
+def run(path, mode=""):
+    require(mode in ("", "--overhaul", "--existing"), "Unknown MP campaign mode.")
+    overhaul = bool(mode)
     root = private_stage(path)
     for leaf in (CORE, HUD):
         require(package_path(root, leaf) == root/game.COOK/leaf,
                 "Misplaced campaign startup file "+leaf)
     # Includes full validation of the 359 imported exports, CDO references
     # and weapon icons before applying any selected multiplayer appearance.
-    report = apply(root)
     offline = package_path(root, OFFLINE)
-    if offline.is_file():
+    has_offline = offline.is_file()
+    report = apply(root, overhaul=overhaul, reuse_only=mode == "--existing",
+                   total=4 if has_offline else 3)
+    if report is None:
+        return ["Overhaul has no integrated MP campaign. Keeping its weapon set."]
+    if has_offline:
         print("PROGRESS 4 4 Checking selected multiplayer weapons", flush=True)
         core = root/game.COOK/CORE
         with tempfile.TemporaryDirectory(dir=root, prefix=".campaign_") as temp:
             output = Path(temp)/CORE
-            counts = transplant(Package(core), Package(offline), game.npc.retail(OFFLINE), output)
+            counts = transplant(Package(core), Package(offline), game.npc.retail(OFFLINE), output, overhaul)
             if counts:
                 os.replace(output, core)
             report.append("Selected MP assets verified: "+str(dict(counts)))
@@ -117,7 +121,7 @@ def run(path):
 
 if __name__ == "__main__":
     try:
-        for line in run(sys.argv[1]):
+        for line in run(*sys.argv[1:]):
             print(line, flush=True)
     except Exception as exc:
         sys.exit("MP Guns - "+(str(exc) or "campaign package verification failed"))

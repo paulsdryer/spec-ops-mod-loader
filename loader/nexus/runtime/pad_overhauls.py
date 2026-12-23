@@ -185,7 +185,17 @@ def patch(root, patches):
     overhaul = any(len(data) == size and sha256(data[:end]).hexdigest() == expected
                    for (size, end), expected in OVERHAUL_TABLES.items())
     if not overhaul:
-        retail_table(pkg, stock, data, error)
+        # An earlier weapon / MP pass can move the font and weapon pages.
+        # Check the complete retail prefix and every controller export range.
+        if dest.exists() and digest not in (STOCK_HASH, BETA_HASH):
+            from overlay_merge import check_overhaul
+            staged = Package(dest)
+            check_overhaul(staged, pkg)
+            require(not staged.chunks and staged.data == data, error)
+            require(staged.expcount == pkg.expcount and staged.names == pkg.names and
+                    staged.imports == pkg.imports, error)
+        else:
+            retail_table(pkg, stock, data, error)
     indices = {pkg.full_name(i + 1): i for i, e in enumerate(pkg.exports) if pkg.class_name(e) == "Texture2D"}
     for name, pixels in patches.items():
         entry = pkg.exports[indices[name]]

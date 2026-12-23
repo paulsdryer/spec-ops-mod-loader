@@ -1,5 +1,5 @@
 """Transplant squad art into the selected overhaul's own staged missions."""
-from overlay_merge import (Path, NAMES, STAGING, game, Package, check_tables, data, same,
+from overlay_merge import (Path, NAMES, STAGING, game, Package, check_tables, data, entry, same,
                            relocate, appendix, extend, require, put, hashlib, struct, sys, os)
 import stock
 import squad_cap
@@ -14,13 +14,64 @@ def read(src):
     return Package(src)
 
 
-def combine(name, source, dest, mode, *, keep_boss=False, validate_host=None):
+def _check_storm_mesh(donor, retail, mesh, target):
+    """A gear filter can collapse triangles, but must keep the animation rig."""
+    base = game.skmesh.parse(retail,bytes(data(retail,mesh-1)))
+    raw = data(donor,target-1)
+    filtered = game.skmesh.parse(donor,bytes(raw))
+    if target != mesh:
+        base['head'] = struct.pack('<i',-1)+base['head'][4:]
+    src, = base['lods']
+    dst, = filtered['lods']
+    a,b = src['indices'],dst['indices']
+    require(len(a) == len(b) and all(b[i:i+3] in (a[i:i+3],(a[i],)*3)
+            for i in range(0,len(a),3)), 'Unexpected storm mesh triangles.')
+    src['indices'] = b
+    expected = game.skmesh.serialize(base,donor.exports[target-1]['off'])
+    require(expected == raw,'Unexpected storm mesh data.')
+
+
+def _check_storm_copy(name, donor, retail):
+    """Accept only per-character copies of the shared retail storm gear."""
+    s = game.scarves
+    s._assert_roles(retail, name)
+    step = 2 if name == s.ROAD else 1
+    count = donor.expcount - retail.expcount
+    require(count in (step, 2*step) and donor.imports == retail.imports and
+            donor.names == retail.names and donor.hdrsize-donor.depoff == 4*donor.expcount,
+            'Invalid storm attachment table.')
+    for first in range(retail.expcount+1, donor.expcount+1, step):
+        owners = [k for k,c in enumerate(s.COMPS[name][:2])
+                  if s._obj(donor,c,'SkeletalMesh',8) == first]
+        require(len(owners) == 1, 'Expected one owner for each storm attachment.')
+        k = owners[0]
+        mesh = s.MESHES[name][k]
+        for j in range(step):
+            original = mesh if not j else s.MORPHS[k]
+            row = bytearray(entry(retail,original-1))
+            put(row,16,101+k)
+            clone = entry(donor,first+j-1)
+            require(row[:32] == clone[:32] and row[40:] == clone[40:],
+                    'Storm attachment metadata differs from its original.')
+            if not j:
+                _check_storm_mesh(donor,retail,mesh,first)
+            else:
+                expected = bytearray(data(retail,original-1))
+                put(expected,0,-1)
+                put(expected,s._field(retail,original,'BaseSkelMesh')[1]-
+                    retail.exports[original-1]['off'],first)
+                require(expected == data(donor,first+j-1),'Unexpected storm morph data.')
+
+
+def combine(name, source, dest, mode, *, keep_boss=False, validate_host=None, imported_cap=False):
     donor = read(source)
     retail = stock.stock(name)
     check_tables(donor, retail)
     kind = appendix(donor, retail)
-    require(not kind or (mode!='import' and name in game.scarves.FILES and kind=='storm'),
+    require(not kind or (name in game.scarves.FILES and kind=='storm'),
             'Unknown squad object table.')
+    if kind and mode == 'import':
+        _check_storm_copy(name, donor, retail)
     host = read(dest) if dest.exists() else retail
     if validate_host is not None:
         validate_host(host, retail)
@@ -37,26 +88,48 @@ def combine(name, source, dest, mode, *, keep_boss=False, validate_host=None):
         assert shift==0
     else:
         buf,patches=bytearray(host.data),{}
-    # Full masks suppress an existing storm accessory without adding an
-    # export. Accept only a null mesh on a verified character attachment.
+    # A full mask suppresses the original attachment without adding an export.
     scarf=game.scarves
-    if mode!='import' and name in scarf.FILES:
+    if name in scarf.FILES:
         scarf._assert_roles(retail,name)
-        for comp in scarf.COMPS[name]:
-            if scarf._obj(donor,comp,'SkeletalMesh',8)!=0:
-                continue
+        for k,comp in enumerate(scarf.COMPS[name]):
+            ref=scarf._obj(donor,comp,'SkeletalMesh',8)
             i=comp-1
+            # AO2 can already hide Lugo's storm gear. Reattach it only if
+            # this squad supplied a replacement for that exact mesh.
+            if ref:
+                if ref != scarf.MESHES[name][k] or same(donor,retail,ref-1):
+                    continue
+                if mode == 'import':
+                    _check_storm_mesh(donor,retail,ref,ref)
+                if scarf._obj(host,comp,'SkeletalMesh',8) != 0:
+                    continue
+                if name == scarf.ROAD:
+                    morph=scarf._i(host.data,scarf._morph(host,comp))
+                    require(morph==scarf.MORPHS[k] and scarf._obj(host,morph,'BaseSkelMesh')==ref,
+                            'Storm morph belongs to another character.')
             at=scarf._field(retail,comp,'SkeletalMesh',8)[1]-retail.exports[i]['off']
-            cleared=bytearray(data(retail,i))
-            put(cleared,at,0)
-            require(i not in patches and data(donor,i)==cleared,'Unexpected storm accessory edit.')
-            patches[i]=[(at,0)]
+            expected=bytearray(data(retail,i))
+            put(expected,at,ref)
+            require(i not in patches and data(donor,i)==expected,'Unexpected storm accessory edit.')
+            patches[i]=[(at,ref)]
+        if mode == 'import':
+            # Only these references may change. Never import the component
+            # itself or any unrelated cinematic properties from a squad mod.
+            for i,changes in patches.items():
+                expected=bytearray(data(retail,i))
+                for at,value in changes:
+                    put(expected,at,value-(host.expcount-retail.expcount) if value>host.expcount else value)
+                require(expected==data(donor,i),'Unexpected storm component edit.')
     edits={}
+    cap_edits=squad_cap._plan(retail) if imported_cap else {}
     for i,e in enumerate(retail.exports):
-        if same(donor,retail,i):
+        if i not in patches and same(donor,retail,i):
             continue
         obj=retail.full_name(i+1)
         typ=retail.class_name(e)
+        if i in cap_edits and data(donor,i)==cap_edits[i][1]:
+            continue
         # Never transplant an entire spawn factory, attachment actor or script.
         # Rebuild the cap changes from the destination's own properties below.
         if mode=='lugo' and typ in ('YSeqAct_AIFactory','StaticMeshComponent','YStaticMeshComponent','StaticMesh'):
@@ -73,8 +146,14 @@ def combine(name, source, dest, mode, *, keep_boss=False, validate_host=None):
         if component:
             body=bytearray(data(host,i))
             require(len(body)==e['size'],'Changed storm component: '+obj)
+            mesh_at=scarf._field(host,i+1,'SkeletalMesh',8)[1]-host.exports[i]['off']
+            require(mesh_at==patches[i][0][0] and
+                    (len(patches[i])==1 or scarf._morph(host,i+1)-host.exports[i]['off']==patches[i][1][0]),
+                    'Different storm component layout: '+obj)
             for at,value in patches[i]:
-                require(body[at:at+4]==data(retail,i)[at:at+4],'Different storm attachment: '+obj)
+                require(body[at:at+4]==data(retail,i)[at:at+4] or
+                        (at==mesh_at and body[at:at+4]==bytes(4)),
+                        'Different storm attachment: '+obj)
                 put(body,at,value)
         else:
             buf+=bytes(-len(buf)%16)
@@ -120,6 +199,13 @@ def run(root, mode, *, validate_host=None):
         files.setdefault(f.name.casefold(),[]).append(f)
     donors=sorted(src.rglob('*.upk'))
     require(donors and len({f.name.casefold() for f in donors})==len(donors),'Missing or duplicate squad packages.')
+    # Imported squads such as MW also carry the cap-only Bridge cinematic.
+    # Verify the same marker used by the normal non-overhaul install, then
+    # rebuild the cap edits on the host without copying any spawn actors.
+    imported_cap = mode=='import' and any(
+        p.name.casefold()=='sp_bridge_03a_k.upk' and
+        game.sha(p)=='51ecb8c5997eb9a162074d490c599e3c542cf373c418ddeb2e7265f44a136b56'
+        for p in donors)
     for n,f in enumerate(donors,1):
         key=f.name.casefold()
         name=NAMES.get(key)
@@ -136,13 +222,13 @@ def run(root, mode, *, validate_host=None):
                 # A verified catalog model already carries the correct retail mission.
                 os.replace(f,dest)
             else:
-                count=combine(name,f,dest,mode,validate_host=validate_host)
-                if mode=='lugo':
+                count=combine(name,f,dest,mode,validate_host=validate_host,imported_cap=imported_cap)
+                if mode=='lugo' or imported_cap:
                     squad_cap.apply(dest)
                 print('Checked',name,count,'squad exports',flush=True)
         except Exception as exc:
             raise ValueError(name+' - '+(str(exc) or 'Cannot verify this mission layout.')) from exc
-    if mode=='lugo':
+    if mode=='lugo' or imported_cap:
         print('PROGRESS',len(donors)+1,len(donors)+1,'Checking Lugo headgear',flush=True)
         squad_cap.apply(root/game.COOK/'SRGame.upk')
 

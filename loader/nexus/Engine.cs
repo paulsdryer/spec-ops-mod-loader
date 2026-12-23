@@ -21,6 +21,7 @@ namespace LineLoader
         private const string Profile = "Generated/INT/SRGame.int";
         private const string ConsoleCache = "Generated/Config/SREngine.ini";
         private const string ConsoleBranch = "Config/BranchEngine.ini";
+        private const string Splash = "Splash/PC/Splash.bmp";
         private const string StockLocale = "7d053a4245225e6da8c3bcf78fcf04a38a4b7773610e80b1db7f32348a962099";
         private static readonly Dictionary<string,int> TextSets = new Dictionary<string,int> { { StockLocale, 2 } };
         private static readonly Dictionary<string,string[]> Fields = new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase);
@@ -98,9 +99,9 @@ namespace LineLoader
             }
             // The first release did not manage Startup_INT. Only admit the original
             // game file when a previous session predates the extra HUD package.
-            internal bool Continues(State older, bool bindingOnly)
+            internal bool Continues(State older, bool bindingOnly, HashSet<string> released)
             {
-                return older.All(x=>Get(x.Key)==x.Value || (Mutable(x.Key)&&ContainsKey(x.Key)) ||
+                return older.All(x=>Get(x.Key)==x.Value || (Mutable(x.Key)&&(ContainsKey(x.Key)||released.Contains(x.Key))) ||
                     (bindingOnly && x.Key==ConsoleCache)) &&
                     this.All(x=>older.ContainsKey(x.Key) || x.Key==Profile || Managed(x.Key) ||
                     (x.Key==Startup && x.Value==StockStartup) || Extras.Stock(x.Key,x.Value));
@@ -255,8 +256,27 @@ namespace LineLoader
 
         private static string ReadText(string path)
         {
-            Safe(path);
-            return File.ReadAllText(path, Utf);
+            try {
+                Safe(path);
+                return File.ReadAllText(path, Utf);
+            }
+            catch (DecoderFallbackException e) { throw BackupError(path,"contains invalid text",e); }
+            catch (IOException e) { throw BackupError(path,"is missing or unreadable",e); }
+            catch (UnauthorizedAccessException e) { throw BackupError(path,"cannot be accessed",e); }
+        }
+
+        private static InvalidOperationException BackupError(string path,string reason,Exception cause=null)
+        {
+            return new InvalidOperationException("The backup file "+reason+". Keep the backup folder and check this file before retrying.\r\n"+path,cause);
+        }
+
+        private static void VerifyBackup(string path,string expected)
+        {
+            try {
+                if(Hash(path)!=expected)throw BackupError(path,"is damaged");
+            }
+            catch (IOException e) { throw BackupError(path,"is missing or unreadable",e); }
+            catch (UnauthorizedAccessException e) { throw BackupError(path,"cannot be accessed",e); }
         }
 
         private static void Copy(string src, string dst, string expected)
@@ -328,9 +348,11 @@ namespace LineLoader
                     Need(fields.Length == 3 && (fields[0] == "Before" || fields[0] == "After") && IsDigest(fields[1]),
                         "Invalid backup entry in " + dir);
                     Validate(fields[2]);
-                    (fields[0] == "Before" ? s.Before : s.After).Add(fields[2], fields[1]);
+                    State set=fields[0] == "Before" ? s.Before : s.After;
+                    Need(!set.ContainsKey(fields[2]),"Duplicate backup entry in "+dir);
+                    set.Add(fields[2], fields[1]);
                 }
-                Need(s.Before.ContainsKey(MainPackage) && s.After.ContainsKey(MainPackage), "Incomplete operation record.");
+                Need(s.Before.ContainsKey(MainPackage) && s.After.ContainsKey(MainPackage), "Incomplete operation record. Inspect "+dir);
                 return s;
             }
         }
@@ -369,7 +391,7 @@ namespace LineLoader
             var all = ParsePlan(full,dir,marker);
             all.BindingOnly = all.After.ContainsKey(ConsoleCache) && all.Pin==all.PlanPin(true);
             Need(all.Extended && s.Action == all.Action && s.Origin == all.Origin &&
-                s.Before.Same(all.Before.Standard()) && s.After.Same(all.After.Standard()), "Inconsistent backup records.");
+                s.Before.Same(all.Before.Standard()) && s.After.Same(all.After.Standard()), "Inconsistent backup records. Inspect "+dir);
             return all;
         }
 
@@ -389,15 +411,42 @@ namespace LineLoader
             private readonly HashSet<string> desired = new HashSet<string>();
             private readonly HashSet<string> watched=new HashSet<string>(CI);
             private readonly Dictionary<string,Session> first=new Dictionary<string,Session>(CI);
+            // A settings mod owns its file until a switch returns the original
+            // bytes (or removes a file it created). Later user edits must not
+            // inherit an older mod's restore point when the journal is replayed.
+            private readonly HashSet<string> releasedSettings=new HashSet<string>(CI);
+            // Before 1.0.8, unrelated switches could keep writing the very
+            // first backup long after a settings mod had been removed.
+            private readonly Dictionary<string,string> legacyOriginals=new Dictionary<string,string>(CI);
+            private string lastRestoreMarker;
             private void Remember(Session r){
+                bool oldSettings=!r.Dir.EndsWith("-v2-Loader",StringComparison.Ordinal);
                 // A first launch after a mod install may create the Documents file.
                 // Keep its first observed copy as part of this chain's restore point.
                 if(!baseline.Before.ContainsKey(Profile)&&r.Before.ContainsKey(Profile)&&!first.ContainsKey(Profile)
                     &&!profileCreated)first.Add(Profile,r);
                 if(!r.Before.ContainsKey(Profile)&&r.After.ContainsKey(Profile))profileCreated=true;
-                foreach(var path in r.Before.Keys.Concat(r.After.Keys).Where(k=>Managed(k)||Extras.Type.ContainsKey(k))){
+                foreach(var path in r.Before.Keys.Union(r.After.Keys,CI).Where(k=>Managed(k)||Extras.Type.ContainsKey(k))){
                     if(Managed(path))watched.Add(path);
-                    if(path==ConsoleCache && r.BindingOnly)continue;
+                    if(legacySummary && path==ConsoleCache && r.BindingOnly)continue;
+                    if(!legacySummary && Mutable(path)){
+                        Session owner;
+                        bool binding=path==ConsoleCache && r.BindingOnly;
+                        if(oldSettings && !binding && !legacyOriginals.ContainsKey(path))
+                            legacyOriginals.Add(path,r.Before.Get(path));
+                        // A later legacy rewrite of that same backup is still
+                        // a release. Do not adopt an intervening player edit
+                        // as the source of a new mod. New sessions may install
+                        // those exact bytes deliberately after a player edit.
+                        if(binding || (oldSettings && r.After.Get(path)==legacyOriginals[path]) ||
+                            (first.TryGetValue(path,out owner) && r.After.Get(path)==owner.Before.Get(path))){
+                            first.Remove(path);
+                            releasedSettings.Add(path);
+                            continue;
+                        }
+                        if(!first.ContainsKey(path)&&r.Before.Get(path)==r.After.Get(path))continue;
+                        releasedSettings.Remove(path);
+                    }
                     if(!first.ContainsKey(path))first.Add(path,r);
                 }
             }
@@ -434,8 +483,11 @@ namespace LineLoader
 #if !LOADER_QA
             private readonly string documents;
 #endif
-            internal Operation(string root,Action<string> progress)
+            private readonly bool legacySummary;
+            internal Operation(string root,Action<string> progress) : this(root,progress,false) {}
+            internal Operation(string root,Action<string> progress,bool legacy)
             {
+                legacySummary=legacy;
                 gameRoot = Absolute(root);
                 game = Path.Combine(gameRoot,"SRGame");
 #if LOADER_QA
@@ -497,23 +549,30 @@ namespace LineLoader
                 {
                     Safe(dir);
                     string id = Path.GetFileName(dir);
-                    int seq = Int32.Parse(id.Split('-')[1]);
-                    Need(seq > sequence, "Ambiguous backup sequence.");
-                    sequence = seq;
                     var found = marks.Where(x=>File.Exists(Path.Combine(dir,x))).ToArray();
                     if (found.Length == 0)
                     {
-                        Need(!File.Exists(Path.Combine(dir,"Plan.tsv")) && !Directory.Exists(Path.Combine(dir,"Before")),
+                        // A folder such as Session-old is not a journal. Never
+                        // overlook a partly written backup or pending operation.
+                        Need(!File.Exists(Path.Combine(dir,"Plan.tsv")) && !File.Exists(Path.Combine(dir,"Custom.tsv")) &&
+                            !File.Exists(Path.Combine(dir,"Staged")) && !Directory.Exists(Path.Combine(dir,"Before")) &&
+                            !Directory.Exists(Path.Combine(dir,"Incoming")),
                             "Incomplete operation record. Inspect " + dir);
                         continue;
                     }
+                    int seq;
+                    Need(Int32.TryParse(id.Split('-')[1],System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture,out seq) && seq > 0,
+                        "The backup folder name is invalid. Keep the backup and check its original name. " + dir);
+                    Need(seq > sequence, "Ambiguous backup sequence. Inspect " + dir);
+                    sequence = seq;
                     Need(found.Length == 1 && interrupted == null,"Ambiguous interrupted deployment in " + dir);
                     Session r = ReadSession(dir,found[0]);
                     if (r.Marker == "Reverted") continue;
-                    Need(r.Origin == (active == null ? id : active.Origin),"The original backup record is missing.");
-                    if (active != null) Need(r.Before.Continues(active.After,active.BindingOnly),"Backup history does not match the previous installation.");
+                    Need(r.Origin == (active == null ? id : active.Origin),"The original backup record is missing. Check "+vault+" for "+r.Origin);
+                    if (active != null) Need(r.Before.Continues(active.After,active.BindingOnly,releasedSettings),"Backup history does not match the previous installation. Inspect "+dir);
                     foreach(string rel in r.Before.Keys.Concat(r.After.Keys))
-                        if(Extras.Type.ContainsKey(rel)&&rel!="Splash/PC/Splash.bmp")extensions.Add(Extras.Type[rel]);
+                        if(Extras.Type.ContainsKey(rel)&&rel!=Splash)extensions.Add(Extras.Type[rel]);
                     if (r.Marker == "Prepared" || r.Marker == "LoaderPrepared")
                     {
                         interrupted = r;
@@ -524,10 +583,44 @@ namespace LineLoader
                     if (r.Marker == "LoaderApplied") loaderSessions.Add(r);
                     if (active == null) baseline = r;
                     active = r.Action == "Install" ? r : null;
-                    if (active == null){ baseline = null;extensions.Clear();first.Clear();watched.Clear();profileCreated=false; }
+                    if (active == null){
+                        lastRestoreMarker=Path.Combine(dir,r.Marker);
+                        baseline = null;extensions.Clear();first.Clear();releasedSettings.Clear();legacyOriginals.Clear();watched.Clear();profileCreated=false;
+                    }
                     else Remember(r);
                 }
                 if (active != null) Track(active.After);
+            }
+
+            // Installed.txt can signal a missing journal, but is never a source
+            // for restore paths, file contents or ownership of any live file.
+            internal bool Restored(string record){
+                return active==null&&interrupted==null&&lastRestoreMarker!=null&&File.Exists(record)
+                    &&File.GetLastWriteTimeUtc(record)<=File.GetLastWriteTimeUtc(lastRestoreMarker);
+            }
+            private void CheckMissingHistory()
+            {
+#if LOADER_QA
+                string record=Path.Combine(gameRoot,"mockstate","Installed.txt");
+#else
+                string record=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SpecOps Loader","Installed.txt");
+#endif
+                if(!File.Exists(record))return;
+                Safe(record);
+                // A successful restore can precede clearing the UI's selection.
+                if(lastRestoreMarker!=null && File.GetLastWriteTimeUtc(record)<=File.GetLastWriteTimeUtc(lastRestoreMarker))return;
+                string[] lines;
+                using(var reader=new StreamReader(new FileStream(record,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)))
+                    lines=Enumerable.Range(0,3).Select(i=>reader.ReadLine()).TakeWhile(line=>line!=null).ToArray();
+                if(lines.Length==3 && CI.Equals(gameRoot,lines[0]) && IsDigest(lines[1]) &&
+                   lines[1]!=Digest("") && !String.IsNullOrWhiteSpace(lines[2]))
+                    throw new InvalidOperationException("The saved mod selection has no active backup record for this game. No files were changed. Check for a missing or moved backup folder before retrying.\r\n"+vault);
+            }
+
+            private bool FastLaunchActive()
+            {
+                return active!=null && extensions.Contains(Extras.Fast) &&
+                    !active.After.Keys.Any(k=>Extras.Type.ContainsKey(k)&&Extras.Type[k]==Extras.Fast);
             }
 
             internal Dictionary<string,string> Installed()
@@ -535,11 +628,12 @@ namespace LineLoader
                 var result = new Dictionary<string,string>(CI);
                 if (active != null)
                     foreach (var x in active.After)
-                        if (!(x.Key==ConsoleCache && active.BindingOnly) &&
+                        if (!(legacySummary ? x.Key==ConsoleCache && active.BindingOnly :
+                                Mutable(x.Key) && !first.ContainsKey(x.Key)) &&
                             !(first.ContainsKey(x.Key)&&first[x.Key].Before.Get(x.Key)==x.Value) &&
                             !Extras.Stock(x.Key,x.Value) && x.Key!=Profile && !(x.Key==Locale && x.Value==StockLocale) && !(x.Key==Startup && x.Value==StockStartup) &&
                             (x.Key != MainPackage || x.Value != Stock)) result.Add(x.Key,x.Value);
-                if(active!=null && extensions.Contains(Extras.Fast) && !active.After.Keys.Any(k=>Extras.Type.ContainsKey(k)&&Extras.Type[k]==Extras.Fast))
+                if(FastLaunchActive())
                     result.Add("@FastLaunch",Digest("FastLaunch"));
                 return result;
             }
@@ -588,13 +682,25 @@ namespace LineLoader
                 if (active != null)
                 {
                     foreach(string path in current.Keys.Where(Managed))
-                        Need(!first.ContainsKey(path)||active.After.ContainsKey(path),"An unrelated file now occupies "+path+". Move it aside before switching.");
-                    if(current.Continues(active.After,active.BindingOnly))return;
+                    {
+                        // Steam verification can put the original splash back
+                        // during Fast Launch. Keep rejecting custom replacements.
+                        if(path==Splash && FastLaunchActive() && Extras.Stock(path,current.Get(path)))continue;
+                        // Generated profile INIs may reappear on launch. Preserve
+                        // them as the player's settings, not a prior mod's files.
+                        bool protectedPath=first.ContainsKey(path) ||
+                            (releasedSettings.Contains(path)&&!path.StartsWith("Generated/Config/",StringComparison.Ordinal));
+                        Need(!protectedPath||active.After.ContainsKey(path),"An unrelated file now occupies "+path+". Move it aside before switching.");
+                    }
+                    if(current.Continues(active.After,active.BindingOnly,releasedSettings))return;
                     foreach (string path in current.Keys.Union(active.After.Keys,CI))
+                    {
+                        if(Mutable(path)&&(current.ContainsKey(path)||releasedSettings.Contains(path)))continue;
                         Need(current.Get(path)==active.After.Get(path),
                             "A package is missing, changed or already in use by another mod: " + path +
                             ". Nothing was overwritten. Check " + active.Dir);
-                    return;
+                    }
+                    throw new InvalidOperationException("The installed files no longer match the backup record. No files were overwritten.");
                 }
                 HashSet<string> knownCores;
                 Need(current.Get(MainPackage) == Stock || (Known.TryGetValue("SRGame.upk",out knownCores) && knownCores.Contains(current.Get(MainPackage))),
@@ -684,14 +790,21 @@ namespace LineLoader
                     Need(target.Get(file.Key)==ExpectedExtra(file.Key),"The optional mod is incomplete.");
                 if(target.ContainsKey(Profile))Need(target.ContainsKey(Locale),"The supplied Documents labels require the matching game SRGame.int.");
                 string originalHud=target.Get(Startup);
+                string originalText=target.Get(Locale);
                 if(HudPair!=null){
-                    Need(HudPair.Length==2 && originalHud==HudPair[1] && target.ContainsKey(Startup),"The combined HUD changed after staging.");
+                    Need((HudPair.Length==2||HudPair.Length==4) && originalHud==HudPair[1] && target.ContainsKey(Startup),"The combined HUD changed after staging.");
                     originalHud=HudPair[0]??StockStartup;
+                    // A layered overhaul preserves unrelated text. Check the
+                    // source pairing as well as both final staged digests.
+                    if(HudPair.Length==4){
+                        Need(originalText!=null && originalText==HudPair[3],"The combined weapon text changed after staging.");
+                        originalText=HudPair[2];
+                    }
                 }
                 if((originalHud!=null&&FontsByLocale.ContainsValue(originalHud)) ||
-                    (target.ContainsKey(Locale) && FontsByLocale.ContainsKey(target[Locale]))) {
+                    (originalText!=null&&FontsByLocale.ContainsKey(originalText))) {
                     string expected;
-                    Need(target.ContainsKey(Locale) && FontsByLocale.TryGetValue(target[Locale],out expected)
+                    Need(originalText!=null && FontsByLocale.TryGetValue(originalText,out expected)
                         && originalHud==expected,"Choose the updated weapon ZIP with its matching held HUD and English text.");
                 }
                 if (!target.ContainsKey(MainPackage)) target.Add(MainPackage,Stock);
@@ -795,7 +908,7 @@ namespace LineLoader
                         "An unrelated file is blocking recovery: " + x.Key);
                 foreach (var x in r.Before)
                     if (now.Get(x.Key) != x.Value)
-                        Need(Hash(Item(previous,x.Key)) == x.Value, "The previous package failed verification: " + x.Key);
+                        VerifyBackup(Item(previous,x.Key),x.Value);
                 foreach (var x in now)
                     if (r.Before.Get(x.Key) != x.Value)
                         Move(Item(game,x.Key),Item(saved,x.Key),x.Value);
@@ -909,7 +1022,12 @@ namespace LineLoader
                 }else if(supplied)path=Item(payload,ConsoleCache);
                 else {
                     path=Item(Path.Combine(owner.Dir,"Before"),ConsoleCache);
-                    if(owner.Before.ContainsKey(ConsoleCache))after[ConsoleCache]=owner.Before[ConsoleCache];
+                    if(owner.Before.ContainsKey(ConsoleCache)){
+                        after[ConsoleCache]=owner.Before[ConsoleCache];
+                        // Releasing an explicit INI may still require a console
+                        // class change when a slider remains selected.
+                        bindingOnly=true;
+                    }
                     else {after.Remove(ConsoleCache);return;}
                 }
                 if(!File.Exists(path))return; // first launch will generate it
@@ -936,7 +1054,7 @@ namespace LineLoader
                     watched.Add(ConsoleCache);
                     before.Add(ConsoleCache,original);
                 }
-                bindingOnly=derived;
+                bindingOnly=!supplied;
                 after[ConsoleCache]=BytesHash(consolePatch);
                 Report("Updating the cached console for " + (slider?"the FOV slider":"the original game"));
             }
@@ -944,10 +1062,13 @@ namespace LineLoader
             private void Execute(State before, State after, bool restore)
             {
                 Closed();
+                Need(sequence<Int32.MaxValue,"Backup sequence exhausted. Keep the backup history intact.");
                 string id = "Session-" + (sequence+1).ToString("D6") + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") +
                     "-" + Guid.NewGuid().ToString("N").Substring(0,6);
                 var r = new Session { Before = before, After = after, Action = restore ? "Restore" : "Install" };
-                if (r.Extended) id += "-Loader";
+                // Preserve the -Loader suffix and existing journal format so
+                // earlier releases can still read the same recovery records.
+                if (r.Extended) id += "-v2-Loader";
                 string published = Path.Combine(vault,id);
                 r.Dir = Path.Combine(vault,"Pending-" + id.Substring("Session-".Length));
                 CheckPaths(published,before,after);
@@ -1032,8 +1153,22 @@ namespace LineLoader
                 Safe(published);
                 Need(CI.Equals(Path.GetDirectoryName(r.Dir),vault) && CI.Equals(Path.GetDirectoryName(published),vault),
                     "Unexpected backup path.");
-                Closed();
-                Directory.Move(r.Dir,published);
+                for(int attempt=0;;attempt++){
+                    Closed();
+                    try { Directory.Move(r.Dir,published); break; }
+                    catch(IOException e){
+                        // A reader may briefly hold the new directory open.
+                        // Only retry this atomic publish, never a game move.
+                        int reason=e.HResult & 0xffff;
+                        if((reason!=5 && reason!=32 && reason!=33) ||
+                           !Directory.Exists(r.Dir) || Directory.Exists(published))throw;
+                        if(attempt==4)throw new InvalidOperationException(
+                            "Windows could not open the backup folder for this installation. No game files were changed. Close programs using it and check write access.\r\n"+vault,e);
+                        Thread.Sleep(80<<attempt);
+                        Safe(r.Dir);
+                        Safe(published);
+                    }
+                }
                 } catch {
                     // This private proposal hasn't been published. Only remove
                     // this attempt's incoming files, never a backup or game file.
@@ -1112,8 +1247,9 @@ namespace LineLoader
                         if (active == null || !active.After.Keys.Any(Custom)) ReleaseLegacy();
                         return "Recovered and verified the setup from before the interruption.";
                     }
+                    if (active == null) CheckMissingHistory();
                     if (active == null || !active.After.Keys.Any(Custom)) ReleaseLegacy();
-                    if (restore && active == null) return "No managed installation to restore.";
+                    if (restore && active == null) return "No managed installation record was found. If mods are still active, check the backup folder.\r\n"+vault;
                     if(selected!=null){
                         ao2Camera=selected.Contains(Extras.AO2);
                         Need(selected.Count(k=>Extras.Scope(k)=="Slider")<=1,"Select just one FOV slider.");
@@ -1126,10 +1262,13 @@ namespace LineLoader
                     {
                         Report("Verifying the original backup");
                         after = new State();
-                        foreach(var previous in baseline.Before)after.Add(previous.Key,previous.Value);
+                        // Mutable files get their current ownership interval's
+                        // original below. It may postdate the first installation.
+                        foreach(var previous in baseline.Before)
+                            if(!Mutable(previous.Key))after.Add(previous.Key,previous.Value);
                         string prev = Path.Combine(baseline.Dir,"Before");
                         foreach (var x in after)
-                            Need(Hash(Item(prev,x.Key)) == x.Value,"The original backup is damaged: " + x.Key);
+                            VerifyBackup(Item(prev,x.Key),x.Value);
                     }
                     else
                     {
@@ -1139,13 +1278,31 @@ namespace LineLoader
                     Report("Checking installed files");
                     bool suppliedConsole=!restore && after.ContainsKey(ConsoleCache);
                     State before = Snapshot();
+                    // Check every original that Fast Launch has already backed
+                    // up, even after a switch temporarily restored the movies.
+                    // Do this before moving any good copy out of the game.
+                    bool managedSplash=desired.Contains(Extras.Fast) && active!=null &&
+                        before.ContainsKey(Splash) && before[Splash]==active.After.Get(Splash) &&
+                        !Extras.Stock(Splash,before[Splash]);
+                    if(desired.Contains(Extras.Fast)){
+                        foreach(var file in Extras.Original){
+                            if(Extras.Type[file.Key]!=Extras.Fast || !first.ContainsKey(file.Key))continue;
+                            string backup=BackupRoot(file.Key,file.Value);
+                            Need(backup!=null,"Fast Launch needs a verified original backup of "+file.Key+". Check "+vault);
+                            VerifyBackup(Item(backup,file.Key),file.Value);
+                        }
+                    }
                     foreach(var rel in Extras.Type.Where(p=>starting.Contains(p.Value)).Select(p=>p.Key)){
+                        if(rel==Splash && managedSplash)continue;
                         Need(Extras.Original.ContainsKey(rel) ? before.Get(rel)==Extras.Original[rel] : !before.ContainsKey(rel),
                              "A required original file is missing or changed. No files were replaced. Check "+rel);
                     }
                     VerifyLive(before);
                     if(restore&&before.ContainsKey(Profile)&&!active.After.ContainsKey(Profile)&&!after.ContainsKey(Profile))
                         after.Add(Profile,before[Profile]);
+                    foreach(var x in before)
+                        if(Mutable(x.Key)&&!first.ContainsKey(x.Key)&&!after.ContainsKey(x.Key))
+                            after.Add(x.Key,x.Value);
                     foreach(var x in first){
                         if(!restore && x.Key==Profile)continue;
                         if(!restore && desired.Contains(Extras.Fast) && Extras.Type.ContainsKey(x.Key) && Extras.Type[x.Key]==Extras.Fast)continue;
@@ -1166,7 +1323,7 @@ namespace LineLoader
             }
         }
 
-        private static T Exclusive<T>(Func<T> work)
+        internal static T Exclusive<T>(Func<T> work)
         {
 #if LOADER_QA
             // A marked test installation has its own private game directory and vault.
@@ -1208,6 +1365,16 @@ namespace LineLoader
             return Exclusive(() => new Operation(gameRoot,null).Installed());
         }
 
+        // Reproduce the selection fingerprint written by 1.0.7 without
+        // changing the game, reading mod archives or rewriting any record.
+        internal static Dictionary<string,string> LegacyActive(string gameRoot)
+        {
+            return Exclusive(() => new Operation(gameRoot,null,true).Installed());
+        }
+
+        internal static bool Restored(string gameRoot,string record){
+            return Exclusive(()=>new Operation(gameRoot,null).Restored(record));
+        }
         public static bool NeedsRecovery(string gameRoot)
         {
             return Exclusive(() => new Operation(gameRoot,null).Pending);

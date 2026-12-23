@@ -45,14 +45,14 @@ def entry(p, i):
     return p.data[start:end]
 
 
-def check_tables(p, stock):
+def check_tables(p, stock, *, overhaul_host=False):
     require(p.names[:stock.namecount] == stock.names and
             p.imports[:stock.impcount] == stock.imports and
             p.expcount >= stock.expcount, "Incompatible name, import or export order.")
     require((p.ver, p.lic, p.engine, p.cooker) == (stock.ver, stock.lic, stock.engine, stock.cooker) and
             p.nameoff == stock.nameoff and p.flags_pos == stock.flags_pos and
             p.impoff < p.expoff < p.depoff <= p.hdrsize <= len(p.data) and
-            p.data[p.flags_pos+48:p.flags_pos+64] == stock.data[stock.flags_pos+48:stock.flags_pos+64],
+            (overhaul_host or p.data[p.flags_pos+48:p.flags_pos+64] == stock.data[stock.flags_pos+48:stock.flags_pos+64]),
             "Different package version or identity.")
     for start, base, n in ((p.nameoff, stock.nameoff, stock.impoff-stock.nameoff),
                            (p.impoff, stock.impoff, stock.expoff-stock.impoff),
@@ -71,6 +71,47 @@ def check_tables(p, stock):
             ranges.append((start, end))
     ranges.sort()
     require(all(a[1] <= b[0] for a, b in zip(ranges, ranges[1:])), "Overlapping package data.")
+
+
+def check_overhaul(host, stock):
+    """An overhaul can recook its own GUID. Retain that GUID and its entire
+    extension table. Require the complete retail prefix and export metadata."""
+    check_tables(host, stock, overhaul_host=True)
+
+
+def normalize_beta(pk, stock):
+    """Repair only the known Beta 6 core's stale inline positions, in memory.
+
+    The recook inserted a 25-byte name before serial data. Its audio and
+    texture-cube bulk descriptors still point to their pre-insertion offsets.
+    """
+    pf = pk.flags_pos
+    if (bytes(pk.data[pf+48:pf+64]).hex() != "2330a8fa04d0884015e08808dee8004f" or
+            pk.names[stock.namecount:] != ["SkelMeshGUID"] or pk.expcount != stock.expcount or
+            pk.imports != stock.imports or pk.hdrsize-stock.hdrsize != 25 or
+            struct.unpack_from("<3i", pk.data, pf+64) != (1, stock.expcount, stock.namecount)):
+        return 0
+    check_overhaul(pk, stock)
+    raw = bytearray(pk.data)
+    put(raw, pf+72, pk.namecount)
+    total = 0
+    for i, e in enumerate(pk.exports):
+        kind = pk.class_name(e)
+        if kind not in ("YFMODResource_FEV", "YFMODResource_FSB", "TextureCube"):
+            continue
+        body = bytes(data(pk, i))
+        pos = game.skel_probe.read_props(pk, body, 4)[1]
+        for _ in range(1 if kind == "TextureCube" else 3):
+            flags, _, size, prior = struct.unpack_from("<4i", body, pos)
+            current = e["off"]+pos+16
+            require(flags == 0 and 0 <= size <= len(body)-pos-16 and prior+25 == current,
+                    "Unexpected Beta audio or texture data in "+pk.full_name(i+1))
+            put(raw, current-4, current)
+            pos += 16+size
+            total += 1
+    require(total == 159, "Unexpected Beta core layout.")
+    pk.data = bytes(raw)
+    return total
 
 
 def relocate(p, i, offset):
@@ -163,6 +204,9 @@ def appendix(p, stock):
         extra = p.names[stock.namecount:]
         added = p.exports[stock.expcount:]
         kinds = [p.class_name(e) for e in added]
+        if (Path(stock.path).name.casefold() == "srgame.upk" and tuple(extra) == PAUSE_NAMES and
+                len(added) == 6 and p.expcount == 80214):
+            return "pause"
         if extra == GLYPHS and kinds == ["Font", "Texture2D", "Texture2D"] and [e["name"] for e in added] == GLYPHS:
             return "glyphs"
         # Walker and Adams may each bring an independently fitted attachment.
@@ -171,6 +215,128 @@ def appendix(p, stock):
                              for count in (1, 2)):
             return "storm"
     return "armour" if armour.recognized(p, stock) else "extended"
+
+
+# Only rebase known references. In particular, compressed audio can contain
+# incidental byte sequences identical to all of these name and object indices.
+PAUSE_NAMES = ("A_AOP", "AOP", "m_isCooked", "AOP_bank04", "AO2_PauseAmbience",
+               "m_ignoreSlomoPitch", "PauseMusicComponent")
+PAUSE_EDITS = (13922, 13927)  # SetPause.Result (next field) and SetPause (script)
+PAUSE_LAYOUT = "c79fe6b1c93045d00c83b157e827c1bba062aba2718710d4e3de97662f08a592"
+
+
+def pause_layout(donor, stock):
+    """Verify the field chain, script operands, property layout and FMOD headers.
+
+    Ignore file offsets and the size/content of the actual sound banks. Keep
+    the cooked resource properties and the exact compiled script pinned.
+    """
+    h = hashlib.sha256()
+
+    def add(block):
+        h.update(struct.pack("<I", len(block)))
+        h.update(block)
+
+    add(donor.data[stock.impoff:donor.impoff])
+    for i in (*PAUSE_EDITS, *range(stock.expcount, donor.expcount)):
+        row = entry(donor, i)
+        add(row[:32]+row[40:])
+        raw = data(donor, i)
+        if i not in (80209, 80210):
+            add(raw)
+            continue
+        pos = game.skel_probe.read_props(donor, raw, 4)[1]
+        add(raw[:pos])
+        for block in range(3):
+            flags, count, size, offset = struct.unpack_from("<4i", raw, pos)
+            require(flags == 0 and count == size and 0 <= size <= len(raw)-pos-16 and
+                    (block != 0 or size > 0) and offset == donor.exports[i]["off"]+pos+16,
+                    "Invalid inline pause audio in "+donor.full_name(i+1))
+            pos += size+16
+        add(raw[pos:])
+    require(h.hexdigest() == PAUSE_LAYOUT, "Unknown pause audio or SetPause layout.")
+    require(stock.expcount == 80208 and stock.namecount == 48053 and
+            all(i in PAUSE_EDITS or same(donor, stock, i) for i in range(stock.expcount)),
+            "Additional edits in the pause audio package cannot be safely renumbered.")
+
+
+def pause_refs(host, donor, stock):
+    """Return explicit patches for the two retail edits and the six new objects."""
+    pause_layout(donor, stock)
+    shift = host.expcount-stock.expcount
+    names = host.namecount-stock.namecount
+    patches = {}
+
+    def fields(i, old, delta, offsets):
+        for pos in offsets:
+            require(read_int(data(donor, i), pos) == old, "Unexpected reference in "+donor.full_name(i+1))
+            patches.setdefault(i, []).append((pos, old+delta))
+
+    fields(13922, 80214, shift, [16])
+    fields(13927, 80214, shift, [262, 275, 287, 372, 395, 424, 446, 533, 571, 580, 601, 622, 642])
+    fields(13927, 80212, shift, [304, 556])
+    fields(80209, 48055, names, [4])    # FEV cooked property tag
+    fields(80211, 48054, names, [56])   # Cue's FEV file name
+    fields(80211, 80210, shift, [28])
+    fields(80211, 80211, shift, [92])
+    fields(80211, 80213, shift, [120])
+    fields(80212, 48058, names, [107])  # Sound node property tag
+    return patches
+
+
+def verify_pause(result, host, donor, stock, patches):
+    first = host.expcount
+    require(result.names == host.names+list(PAUSE_NAMES) and result.imports == host.imports and
+            result.hdrsize-host.hdrsize == donor.hdrsize-stock.hdrsize and
+            not any(result.data[result.depoff:result.hdrsize]), "Unexpected pause table size.")
+    for i in (*PAUSE_EDITS, *range(stock.expcount, donor.expcount)):
+        j = i if i < stock.expcount else first+(i-stock.expcount)
+        require(result.full_name(j+1) == donor.full_name(i+1) and
+                result.class_name(result.exports[j]) == donor.class_name(donor.exports[i]),
+                "Incorrect pause export identity.")
+        # Round-trip bulk offsets with the destination's own property reader.
+        raw = bytearray(relocate(result, j, donor.exports[i]["off"]))
+        for pos, ref in patches.get(i, []):
+            original = read_int(data(donor, i), pos)
+            require(read_int(raw, pos) == ref, "Incorrect pause reference.")
+            if original > stock.expcount:
+                require(result.full_name(ref) == donor.full_name(original), "Invalid pause object reference.")
+            else:
+                require(result.names[ref] == donor.names[original], "Invalid pause name reference.")
+            put(raw, pos, original)
+        require(raw == data(donor, i), "Pause resource did not round-trip.")
+
+
+def shared_table(host, donor, stock):
+    """Keep one copy of an identical extension, even if the host adds more rows."""
+    if (donor.expcount > host.expcount or donor.namecount > host.namecount or donor.impcount > host.impcount or
+            host.names[:donor.namecount] != donor.names or host.imports[:donor.impcount] != donor.imports):
+        return False
+    for a, b, end, limit in ((donor.nameoff, host.nameoff, donor.impoff, host.impoff),
+                            (donor.impoff, host.impoff, donor.expoff, host.expoff),
+                            (donor.depoff, host.depoff, donor.hdrsize, host.hdrsize)):
+        if end-a > limit-b or donor.data[a:end] != host.data[b:b+(end-a)]:
+            return False
+    for i in range(stock.expcount, donor.expcount):
+        a, b = entry(host, i), entry(donor, i)
+        if a[:32] != b[:32] or a[40:] != b[40:] or not same(host, donor, i):
+            return False
+    return True
+
+
+def mission_padding(host, stock):
+    """Count missing empty dependency records in Beta's recooked squad maps."""
+    generation = struct.unpack_from("<3i", host.data, host.flags_pos+64)
+    missing = 4*host.expcount-(host.hdrsize-host.depoff)
+    if not missing and generation == (1, host.expcount, host.namecount):
+        return 0
+    check_overhaul(host, stock)
+    require(host.names[stock.namecount:] == ["NULL"] and host.imports == stock.imports and
+            generation == (1, stock.expcount, stock.namecount) and
+            missing == 4*(host.expcount-stock.expcount) and
+            all(host.class_name(e) == "SkeletalMeshSocket" for e in host.exports[stock.expcount:]),
+            "Unsupported host dependency or generation table.")
+    return missing
 
 
 def extend(host, donor, stock, kind, name):
@@ -183,17 +349,29 @@ def extend(host, donor, stock, kind, name):
     count = donor.expcount-old
     if kind == "armour":
         return armour.extend(host, donor, stock, name)
-    assert kind in ("glyphs", "storm")
+    assert kind in ("glyphs", "storm", "pause")
     assert not any(host.data[host.depoff:host.hdrsize])
-    assert host.hdrsize-host.depoff == 4*host.expcount
+    padding = mission_padding(host, stock)
     assert not any(donor.data[donor.depoff:donor.hdrsize])
     names = donor.data[stock.impoff:donor.impoff]
-    assert not set(donor.names[stock.namecount:]).intersection(host.names)
+    require(not set(s.casefold() for s in donor.names[stock.namecount:]).intersection(
+            s.casefold() for s in host.names), "These packages introduce duplicate object names.")
+    require(struct.unpack_from("<4i", host.data, host.flags_pos+32) == (host.hdrsize, 0, 0, 0),
+            "Unexpected generation table in "+name)
     shift = host.expcount-old
+    patches = pause_refs(host, donor, stock) if kind == "pause" else {}
     extra = bytearray()
+    rows = {}
     for i in range(old, donor.expcount):
         e = bytearray(entry(donor, i))
-        assert len(e) == 68 and read_int(e, 0) <= old and read_int(e, 20) <= old
+        rows[i] = len(extra)
+        assert len(e) == (72 if kind == "pause" and i == old else 68)
+        assert read_int(e, 0) <= old and read_int(e, 20) <= old
+        if kind == "pause":
+            if read_int(e, 12) >= stock.namecount:
+                put(e, 12, read_int(e, 12) + host.namecount-stock.namecount)
+            if read_int(e, 8) > old:
+                put(e, 8, read_int(e, 8)+shift)
         if kind == "glyphs":
             assert read_int(e, 12) == stock.namecount+i-old
             put(e, 12, host.namecount+i-old)
@@ -201,22 +379,27 @@ def extend(host, donor, stock, kind, name):
                 assert read_int(e, 8) == old+1
                 put(e, 8, host.expcount+1)
         extra += e
-    inc = len(names)+len(extra)+4*count
+    inc = len(names)+len(extra)+4*count+padding
+    require(host.hdrsize+inc < len(host.data), "Insufficient serial space for the new table.")
     buf = bytearray(host.data[:host.impoff])
+    if host.chunks:
+        buf[:host.nameoff] = game.npc.original_header(host)
     buf += names + host.data[host.impoff:host.depoff] + extra
     buf += bytes(4*(host.expcount+count)) + host.data[host.hdrsize+inc:]
     pf = host.flags_pos
     assert len(buf) == len(host.data) and read_int(buf, pf+64) == 1
+    struct.pack_into("<2i", buf, pf+68, host.expcount, host.namecount)
     for at, delta in ((8, inc), (pf+4, donor.namecount-stock.namecount), (pf+12, count),
                       (pf+16, len(names)), (pf+24, len(names)), (pf+28, len(names)+len(extra)),
                       (pf+32, inc), (pf+68, count), (pf+72, donor.namecount-stock.namecount)):
         put(buf, at, read_int(buf, at)+delta)
     for i, e in enumerate(host.exports):
         if e["size"] and e["off"] < host.hdrsize+inc:
-            assert host.class_name(e) in ("Enum", "Class", "AIFactoryEnums", "AnimNodeSequence", "YCC_Infantry")
+            require(host.class_name(e) in ("Enum", "Class", "AIFactoryEnums", "AnimNodeSequence", "YCC_Infantry") or
+                    (name.casefold() == "srgame.upk" and i in (4, 5) and same(host, stock, i)),
+                    "Cannot safely move "+host.full_name(i+1))
             put(buf, e["entry"]+len(names)+36, len(buf))
             buf += data(host, i)
-    patches = {}
     scarf = game.scarves
     if kind == "storm":
         assert name in scarf.FILES
@@ -247,7 +430,10 @@ def extend(host, donor, stock, kind, name):
             pos = scarf._field(donor, i+1, "BaseSkelMesh")[1]-donor.exports[i]["off"]
             assert read_int(payload, pos) == i
             put(payload, pos, i+shift)
-        put(buf, host.depoff+len(names)+68*(i-old)+36, len(buf))
+        if kind == "pause":
+            for pos, value in patches.get(i, []):
+                put(payload, pos, value)
+        put(buf, host.depoff+len(names)+rows[i]+36, len(buf))
         buf += payload
     return buf, len(names), patches
 
@@ -295,30 +481,115 @@ def _lower_priority(stock, i, donor, other):
                 and key.startswith("A_WEAPON")))
 
 
-def merge(stock, packages, output, name):
-    for p in packages:
-        check_weapon_tables(p, stock)
-    packages.sort(key=lambda p: (appendix(p, stock) == "extended", p.expcount, p.namecount, _priority(p)), reverse=True)
+class Conflict(ValueError):
+    def __init__(self, message, *owners):
+        super().__init__(message)
+        self.parts = sorted({idx for p in owners for idx in getattr(p, "parts", ())})
+
+
+def _weapon_asset(key, typ, squad):
+    """Explicit precedence for art only. Never resolve scripts by list order."""
+    if key.startswith("WP_"):
+        return typ in ("Texture2D", "SkeletalMesh", "StaticMesh", "SkeletalMeshSocket", "AnimSequence")
+    if key.startswith(("A_WEAPON", "A_GRENADES.")):
+        return typ in ("YFMODResource_FEV", "YFMODResource_FSB", "YFMODResource_VSB")
+    if key.startswith("UI_FONTS.") and "WEAPONICONS" in key:
+        return typ in ("Texture2D", "Font")
+    if squad and key.startswith("CH_PLAYER_"):
+        return typ in ("Texture2D", "SkeletalMesh")
+    return typ == "Texture2D" and "_KNIFE_" in key
+
+
+def _weapon_font(host, donor, base, i):
+    """Preserve additional pages, including AO2's MP pages, at their own indices."""
+    def split(p):
+        raw = bytes(data(p, i))
+        fields = game.fix.walk_props(p, raw, 4)[0]
+        at, = [o for k, _, o, n, _ in fields if k == "Characters" and n == 4+256*21]
+        pos, = [o for k, _, o, n, _ in fields if k == "Textures" and n == 4+4*read_int(raw, o)]
+        count = read_int(raw, pos)
+        require(read_int(raw, at) == 256 and 2 <= count <= 16, "Incompatible weapon font.")
+        pages = struct.unpack_from("<%di" % count, raw, pos+4)
+        require(all(0 < x <= p.expcount and p.class_name(p.exports[x-1]) == "Texture2D"
+                    for x in pages), "Invalid weapon icon pages.")
+        return raw, at+4, pages
+    a, start, pages = split(base)
+    b, offset, existing = split(host)
+    c, src, selected = split(donor)
+    end = start+256*21
+    require(pages == selected == existing[:len(pages)] and src == start and
+            a[:start] == c[:src] and a[end:] == c[end:], "The weapon pack remaps the HUD pages.")
+    out = bytearray(b)
+    for j in range(0, 256*21, 21):
+        glyph = c[src+j:src+j+21]
+        if glyph != a[start+j:start+j+21]:
+            require(glyph[16] < len(selected) and b[offset+j+16] < len(pages),
+                    "The weapon pack and overhaul need the same added icon slot.")
+            out[offset+j:offset+j+21] = glyph
+    return out
+
+
+def merge(stock, packages, output, name, *, overhaul=None):
+    if overhaul:
+        # The first input is always the selected base, even if a weapon pack
+        # adds a larger name table. Keep the overhaul's GUID and scripts.
+        host, donor = packages
+        check_overhaul(host, stock)
+        if name.casefold() == "srgame.upk":
+            normalize_beta(host, stock)
+        if overhaul == "base textures":
+            check_overhaul(donor, stock)
+            require(not appendix(donor, stock), "The second base package adds objects.")
+        else:
+            check_weapon_tables(donor, stock)
+        tables = ("", "armour") if overhaul == "armour" else ("", "glyphs", "storm")
+        require(appendix(donor, stock) in tables,
+                "Cannot safely remap this pack's extra objects onto the overhaul.")
+    else:
+        for p in packages:
+            check_weapon_tables(p, stock)
+        packages.sort(key=lambda p: (appendix(p, stock) == "extended", p.expcount, p.namecount, _priority(p)), reverse=True)
     host, *donors = packages
-    kinds = [(p, appendix(p, stock)) for p in donors if appendix(p, stock)]
+    kinds = [(p, appendix(p, stock)) for p in donors if appendix(p, stock)
+             and not (name.casefold() == "srgame.upk" and shared_table(host, p, stock))]
+    if name.casefold() == "srgame.upk" and sorted(k for p, k in kinds) == ["glyphs", "pause"]:
+        # The pause script and HUD font were both compiled against retail.
+        # Resolve references independently, verifying the intermediate package
+        # before relocating the glyphs and their texture references a second time.
+        audio, = (p for p, k in kinds if k == "pause")
+        with tempfile.TemporaryDirectory(dir=output.parent, prefix=".core_") as tmp:
+            stage = Path(tmp)/name
+            merge(stock, [host, audio], stage, name)
+            combined = Package(stage)
+            combined.role = getattr(host, "role", "")
+            combined.parts = getattr(host, "parts", [])
+            combined.pause_source = audio
+            return merge(stock, [combined]+[p for p in donors if p is not audio], output, name)
     if (name in game.scarves.FILES and appendix(host, stock) == "extended" and
             len(kinds) == 2 and all(k == "storm" for _, k in kinds)):
         pair = [p for p, _ in kinds]
         combined = _storm_pair(stock, pair, output, name)
         donors = [combined] + [p for p in donors if p not in pair]
         kinds = [(combined, "storm")]
-    require(len(kinds) <= 1 and all(k != "extended" for p, k in kinds),
-            "These packages add incompatible object tables.")
+    for donor, kind in kinds:
+        if kind == "extended":
+            raise Conflict("These mods add different object tables that cannot be safely renumbered.", host, donor)
+    if len(kinds) > 1:
+        raise Conflict("Multiple additions require different object tables.", *(p for p, _ in kinds))
     if kinds:
         donor, kind = kinds[0]
-        buf, adjust, patches = extend(host, donor, stock, kind, name)
+        try:
+            buf, adjust, patches = extend(host, donor, stock, kind, name)
+        except Exception as exc:
+            raise Conflict(str(exc) or "Unsupported appended objects.", host, donor) from exc
     else:
         buf, adjust, patches = bytearray(host.data), 0, {}
-    if host.chunks and not (kinds and kinds[0][1] == "armour"):
+    if host.chunks and not kinds:
         buf[:host.nameoff] = game.npc.original_header(host)
     # An expanded host may already own an object. Never displace that edit
     # unless the incoming change has explicit and verified precedence.
     edits = {}
+    fonts = {}
     donors.sort(key=_priority, reverse=True)
     for donor in donors:
         for i in range(stock.expcount):
@@ -326,23 +597,43 @@ def merge(stock, packages, output, name):
                 if same(donor, stock, i):
                     continue
                 other = edits.get(i, host)
-                if same(other, donor, i):
+                rebased = kinds and donor is kinds[0][0] and i in patches
+                typ = stock.class_name(stock.exports[i]) if overhaul else None
+                key = stock.full_name(i+1).upper() if overhaul else None
+                if overhaul == "base textures":
+                    require(typ == "Texture2D", "The duplicate base package also changes "+key)
+                if overhaul == "armour" and typ in ("YSeqAct_AIFactory", "StaticMeshComponent",
+                                                     "YStaticMeshComponent", "YPawn_Lugo"):
+                    # Rebuild the cap adjustment from the host after the armour.
                     continue
-                if i in edits or not same(host, stock, i):
+                asset = (overhaul and overhaul != "base textures" and
+                         _weapon_asset(key, typ, overhaul != "weapon"))
+                if overhaul == "enemies":
+                    asset = typ in ("SkeletalMesh", "StaticMesh", "Texture2D")
+                    require(asset, "Unexpected non-model change to "+key)
+                if not asset and not rebased and same(other, donor, i):
+                    continue
+                if overhaul and typ == "Font" and asset:
+                    fonts[i] = _weapon_font(host, donor, stock, i)
+                if not asset and (i in edits or not same(host, stock, i)):
                     if _lower_priority(stock, i, donor, other):
                         continue
                     if not _lower_priority(stock, i, other, donor):
-                        raise ValueError("both mods change this object")
+                        owner = getattr(other, "pause_source", other) if i in PAUSE_EDITS else other
+                        raise Conflict(stock.full_name(i+1)+" - both mods change this object", owner, donor)
                 buf += bytes(-len(buf) % 16)
-                payload = bytearray(relocate(donor, i, len(buf)))
+                payload = fonts[i] if i in fonts else bytearray(relocate(donor, i, len(buf)))
                 if kinds and donor is kinds[0][0]:
                     for pos, value in patches.get(i, []):
                         put(payload, pos, value)
                 struct.pack_into("<2i", buf, host.exports[i]["entry"]+adjust+32, len(payload), len(buf))
                 buf += payload
                 edits[i] = donor
+            except Conflict:
+                raise
             except Exception as exc:
                 raise ValueError(stock.full_name(i+1) + " - " + (str(exc) or "unsupported export layout")) from exc
+    require(len(buf) < 2**31, "The combined package exceeds the engine size limit.")
     output.write_bytes(buf)
     result = Package(output)
     assert not result.chunks and result.data == buf
@@ -350,7 +641,7 @@ def merge(stock, packages, output, name):
     for i in range(host.expcount):
         if i in edits:
             donor = edits[i]
-            payload = bytearray(relocate(donor, i, result.exports[i]["off"]))
+            payload = fonts[i] if i in fonts else bytearray(relocate(donor, i, result.exports[i]["off"]))
             if kinds and donor is kinds[0][0]:
                 for pos, value in patches.get(i, []):
                     put(payload, pos, value)
@@ -367,6 +658,8 @@ def merge(stock, packages, output, name):
                 assert relocate(result, b, donor.exports[a]["off"]) == data(donor, a)
         if kind == "armour":
             armour.verify(result, host, donor, stock)
+        elif kind == "pause":
+            verify_pause(result, host, donor, stock, patches)
     return len(edits)
 
 
@@ -378,10 +671,13 @@ def job(item):
             "Expected a UPK in a private staging folder.")
     require(not out.is_relative_to(game.npc.GAME / "SRGame"), "Refusing to change live files.")
     parts = {}
-    for src in item["parts"]:
+    origins = {}
+    for index, src in enumerate(item["parts"]):
         path = Path(src).resolve(strict=True)
         require(STAGING in path.parents and path.is_file() and path.stat().st_nlink == 1,"Expected an isolated source package.")
-        parts.setdefault(game.sha(path), path)
+        digest = game.sha(path)
+        parts.setdefault(digest, path)
+        origins.setdefault(digest, []).append(index)
     require(parts, "No package inputs.")
     out.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".overlay_") as tmp:
@@ -411,6 +707,7 @@ def job(item):
             packages = []
             for digest, path in parts.items():
                 package = Package(path)
+                package.parts = origins[digest]
                 package.role = "stock textures" if digest in LOW else roles.get(path, "")
                 packages.append(package)
             count = merge(stock, packages, dest, name)
@@ -418,11 +715,98 @@ def job(item):
         return count
 
 
-if __name__ == "__main__":
+def weapon_layer(folder, slot, mode):
+    """Read a selected set from an isolated directory, preserving base routes."""
+    from locale_merge import overhaul_labels
+    from ini_merge import PAIRS
+    import stock
+    import squad_cap
+    root = Path(folder).absolute()
+    require(((slot in ("Weapons", "Bundle") and mode in ("weapon", "look", "lugo")) or
+             (slot, mode) in (("Armour", "armour"), ("Enemies", "enemies"))) and
+            root.resolve(strict=True) == root and STAGING in root.parents, "Expected a private weapon stage.")
+    base = root/"SRGame"
+    src = root/slot/"SRGame"
+    require(base.resolve(strict=True) == base and src.resolve(strict=True) == src, "Invalid weapon directories.")
+    known = {"Localization/INT/SRGame.int", "Generated/INT/SRGame.int"}
+    if slot == "Weapons":
+        for cfg, runtime in PAIRS.items():
+            known.update(("Config/"+cfg, "Config/"+runtime, "Generated/Config/"+runtime))
+    known = {k.casefold() for k in known}
+    staged = {}
+    for f in base.rglob("*.upk"):
+        staged.setdefault(f.name.casefold(), []).append(f)
+    donors = {}
+    for f in src.rglob("*"):
+        if not f.is_file():
+            continue
+        require(f.resolve() == f and f.stat().st_nlink == 1, "Invalid weapon input.")
+        if f.suffix.casefold() != ".upk":
+            require(f.relative_to(src).as_posix().casefold() in known,
+                    "Unsupported extra file in a weapon layer: "+f.name)
+            continue
+        k = f.name.casefold()
+        require(k not in donors, "Duplicate weapon package "+f.name)
+        donors[k] = f
+    require("srgame.upk" in donors or mode == "enemies" and donors, "Missing weapon core.")
+    for n, (k, donor) in enumerate(sorted(donors.items()), 1):
+        name = NAMES.get(k, donor.name)
+        print("PROGRESS", n, len(donors), name, flush=True)
+        requested = base/donor.relative_to(src)
+        candidates = staged.get(k, [])
+        host = candidates[0] if candidates else None
+        if len(candidates) > 1:
+            # Beta v6 ships its MP lobby artwork in CookedPCConsole and
+            # campaign chapter artwork in a second Lobby.upk under DLC1.
+            main = [p for p in candidates if p.parent == root/game.COOK]
+            dlc = [p for p in candidates if (root/game.DLC) in p.parents]
+            require(len(main) == len(dlc) == 1 and len(candidates) == 2 and name in retails and
+                    all(p.resolve() == p and p.stat().st_nlink == 1 for p in candidates),
+                    "Ambiguous overhaul copies of "+name)
+            host = main[0]
+            with tempfile.TemporaryDirectory(dir=root, prefix=".base_") as tmp:
+                out = Path(tmp)/name
+                merge(stock.stock(name), [Package(host), Package(dlc[0])], out, name, overhaul="base textures")
+                os.replace(out, host)
+                dlc[0].unlink()
+        # A separately routed cooked package must have no shadow copy in DLC1.
+        dest = requested if not host or requested.parent == root/game.COOK else host
+        require(dest.resolve() == dest and (not host or host.resolve() == host and host.stat().st_nlink == 1),
+                "Invalid staged weapon output.")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if not host:
+                os.replace(donor, dest)
+            elif game.sha(host) != game.sha(donor):
+                require(name in retails, "No verified original for this shared package.")
+                with tempfile.TemporaryDirectory(dir=root, prefix=".weapon_") as tmp:
+                    out = Path(tmp)/name
+                    count = merge(stock.stock(name), [Package(host), Package(donor)], out, name, overhaul=mode)
+                    print("Verified", count, "changes in", name, flush=True)
+                    os.replace(out, dest)
+                if dest != host:
+                    host.unlink()
+            elif dest != host:
+                os.replace(host, dest)
+            if mode in ("lugo", "armour") and (name in game.targets or k == "srgame.upk"):
+                squad_cap.apply(dest)
+        except Exception as exc:
+            raise ValueError(name+" - "+(str(exc) or "Cannot verify the combined weapon package.")) from exc
+    overhaul_labels(base, src)
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--overhaul"]:
+    try:
+        weapon_layer(*sys.argv[2:])
+    except Exception as exc:
+        sys.exit(str(exc) or "Could not verify this weapon layer.")
+elif __name__ == "__main__":
     requests = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
     for n, item in enumerate(requests, 1):
         print("PROGRESS", n, len(requests), item["name"], flush=True)
         try:
             job(item)
         except Exception as exc:
-            sys.exit(item["name"] + " - " + (str(exc) or "package validation failed"))
+            parts = getattr(exc, "parts", [])
+            prefix = "[parts="+",".join(map(str, parts))+"] " if parts else ""
+            sys.exit(prefix + item["name"] + " - " + (str(exc) or "package validation failed"))
