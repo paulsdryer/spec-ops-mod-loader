@@ -147,7 +147,9 @@ def apply(root, overhaul=False, reuse_only=False, total=3):
     core = package(core_path, overhaul, reuse_only)
     if core is None:
         return None
-    block = mp.existing_exports(core) if overhaul else None
+    # A standalone campaign can also include the entire MP block. Recognize
+    # it before applying stock-only property edits or appending duplicate guns.
+    block = mp.existing_exports(core)
     if reuse_only and not block:
         return None
     hud = package(hud_path, overhaul)

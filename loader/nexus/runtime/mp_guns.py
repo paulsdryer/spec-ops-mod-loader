@@ -779,7 +779,14 @@ def existing_exports(pk):
         if kind not in ART:
             digest.update(repr(nn).encode("utf-8"))
             digest.update(raw)
-    if digest.hexdigest() != "c3951574db647776649343f950c5d1769fd83dc80be5a20171fe467151a253c0":
+    # Field Conditions keeps the same 359 campaign exports and class data,
+    # with different material slots on eleven weapon meshes. Match the full
+    # reference layout for each variant, then verify every CDO edit below.
+    if digest.hexdigest() not in (
+            "c3951574db647776649343f950c5d1769fd83dc80be5a20171fe467151a253c0",  # Regular
+            "6f279e4c993e93fcb60766e246ef4ea0e73efd74dc056d8121cca3ebe1edc5b8",  # Field Conditions
+            "218aa95e729838ddf467e8bd37de46e38c40a2077e7cd405e1c71ceee5db797f",  # Field Conditions with RON
+    ):
         raise ValueError("The existing MP weapon classes or bindings differ from MP Guns Regular.")
     byname = {}
     for i in range(SRC_STOCK_EXPORTS):

@@ -1,4 +1,4 @@
-"""Build the local 1.0.21 distribution or a comparison copy without the game or network."""
+"""Build the local 1.0.22 distribution or a comparison copy without the game or network."""
 import argparse
 import hashlib
 import sys
@@ -18,7 +18,7 @@ def build(release):
         sys.exit("Unexpected Python dependency hash. See BUILD.md.")
     if bundle.out.exists():
         sys.exit("Use a freshly extracted source tree for each build.")
-    output = root / ("Spec Ops Mod Loader 1.0.21.zip" if release else "Rebuilt 1.0.21.zip")
+    output = root / ("Spec Ops Mod Loader 1.0.22.zip" if release else "Rebuilt 1.0.22.zip")
     if output.exists():
         sys.exit("Remove the previous output or use a fresh source tree.")
     bundle.stage()

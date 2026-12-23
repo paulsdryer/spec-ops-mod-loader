@@ -25,6 +25,21 @@ def content(pk, x):
     return (names, objects, raw[4:]), fields
 
 
+def mesh_slots(previous, current, old, payload, stock, x, key):
+    # Field Conditions repeats a material in slots that the retail MP mesh
+    # leaves empty or omits. Only a verified campaign block can reach this
+    # point. Require the donor's exact retail layout and the same sockets
+    # and materials on both sides. Never import another package's indices.
+    message = "Incompatible MP references in "+key[1]
+    require(key[0] == "SkeletalMesh" and payload[1] == content(stock, x)[0][1], message)
+    local = {"None": 0}
+    for name, pos in zip(previous[1], current, strict=True):
+        index = mp._i32(old, pos)
+        require(local.setdefault(name, index) == index, message)
+    require(set(payload[1]) - {"None"} == set(local) - {"None"}, message)
+    return [local[name] for name in payload[1]]
+
+
 def transplant(core, donor, stock, output, overhaul=False):
     """Replace only matching MP assets edited by the selected pack.
 
@@ -60,7 +75,6 @@ def transplant(core, donor, stock, output, overhaul=False):
             continue
         require(all(0 <= a and 0 < n and a+n <= mp._tfc_size() for a,n in tfc),
                 "Invalid texture cache range in "+key[1])
-        require(previous[1] == payload[1], "Incompatible MP references in "+key[1])
         old, new = mp._serial(core, t), mp._serial(donor, x)
         # Use the campaign's existing signed object references, not the same
         # numeric indices from a separate multiplayer package.
@@ -70,8 +84,12 @@ def transplant(core, donor, stock, output, overhaul=False):
             name = donor.names[mp._i32(new, pos)]
             require(name in lookup, "Missing campaign name "+name+" in "+key[1])
             struct.pack_into("<i", blob, pos, lookup[name])
-        for pos, local in zip(refs, current, strict=True):
-            blob[pos:pos+4] = old[local:local+4]
+        if previous[1] == payload[1]:
+            indices = [mp._i32(old, pos) for pos in current]
+        else:
+            indices = mesh_slots(previous, current, old, payload, stock, x, key)
+        for pos, index in zip(refs, indices, strict=True):
+            struct.pack_into("<i", blob, pos, index)
         offset = (len(raw)+15) & ~15
         for pos in bulk:
             struct.pack_into("<i", blob, pos, offset+pos+4)

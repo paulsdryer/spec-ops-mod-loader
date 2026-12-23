@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.0.21
+Spec Ops: The Line for Windows  |  Version 1.0.22
 
 INSTALL
 
@@ -121,6 +121,13 @@ Field Conditions campaign packs with High Resolution Textures 0.8.9
 keep their gameplay and mission events. Selected squad models take
 priority over the campaign's outfits. Other compatible textures stay
 in place. Use one campaign build at a time. These packs include weapons.
+
+When combining Field Conditions (with or without the texture pack)
+with MP Guns In All Modes, the loader recognizes the Field Conditions
+mesh materials and reuses the 11 campaign weapons. It checks the
+weapon references before installing. Choose one campaign build.
+For compatible campaigns with Ready or Not weapons, it also maps
+retail multiplayer mesh slots to the correct campaign materials.
 
 High Resolution Textures 0.8.9 also supports My mix and FPS V10 FOV90
 together. Use the original archives. Shared missions keep their music

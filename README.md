@@ -1,6 +1,12 @@
-# Spec Ops Mod Loader 1.0.21
+# Spec Ops Mod Loader 1.0.22
 
 Source for moderator review of [Nexus Mods entry 72](https://www.nexusmods.com/specopstheline/mods/72?tab=files). See [BUILD.md](BUILD.md) to compile and compare against the release. The game is unnecessary for those checks.
+
+## Changes in 1.0.22
+
+- Fixed the late MP Guns conflict when combining Field Conditions and MP Guns In All Modes (Regular), with or without High Resolution Textures 0.8.9.
+- Reuse the 11 existing campaign weapons and keep their Field Conditions mesh materials. Validate the complete 359-object layout and all 136 campaign properties before applying the selected HUD.
+- Fixed a second conflict on the Mossberg and other multiplayer meshes when a compatible campaign includes Field Conditions materials and you select Ready or Not weapons. The loader checks the replacement slots against the retail mesh and keeps the campaign socket and material references.
 
 ## Changes in 1.0.21
 
