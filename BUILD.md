@@ -1,4 +1,4 @@
-# Build and verify version 1.1.0
+# Build and verify version 1.1.1
 
 Use a fresh extraction on 64-bit Windows. Preserve paths and line endings. No game installation, administrator privileges, network access during compilation or pip packages are required.
 
@@ -21,14 +21,14 @@ Use a fresh extraction on 64-bit Windows. Preserve paths and line endings. No ga
 python -B .\build.py
 ```
 
-3. The build script stages the Python components and tools, then checks the 579 runtime entries against a pinned digest of the sorted SHA-256 manifest. It embeds that manifest in the launcher as RuntimeHashes and checks all 580 non-launcher files against SHA256SUMS.txt. The resulting archive is Rebuilt 1.1.0.zip. Use a fresh extraction for another run.
+3. The build script stages the Python components and tools, then checks the 579 runtime entries against a pinned digest of the sorted SHA-256 manifest. It embeds that manifest in the launcher as RuntimeHashes and checks all 580 non-launcher files against SHA256SUMS.txt. The resulting archive is Rebuilt 1.1.1.zip. Use a fresh extraction for another run.
 
 ## Optional comparison with the original ZIP
 
 If the original upload is available locally, pass its path as the argument. This reads both archives without starting the game or loader.
 
 ```powershell
-python -B .\verify.py "C:\Review\Spec Ops Mod Loader 1.1.0.zip"
+python -B .\verify.py "C:\Review\Spec Ops Mod Loader 1.1.1.zip"
 ```
 
 RELEASE.sha256 records the reference ZIP digest. SHA256SUMS.txt lists each release file, including Spec Ops Mod Loader.exe.

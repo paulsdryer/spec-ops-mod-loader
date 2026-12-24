@@ -1,6 +1,7 @@
 """Layer verified music, camera, cap and squad changes over a private overhaul stage."""
 from copy import copy
 import os
+import struct
 import tempfile
 from pathlib import Path
 import sys
@@ -148,12 +149,81 @@ def _overhaul_core(host, base):
     return normalize_beta(host, base)
 
 
+def fitted_squad(root):
+    """These outfits were built on the campaign itself. Keep their new material
+    indices only after proving the entire non-player portion is unchanged."""
+    source = root/'Squad/SRGame'
+    toc = source/'PCConsoleTOC.txt'
+    private(toc, root)
+    caches = sorted(source.rglob('*.tfc'))
+    lines = toc.read_bytes().splitlines()
+    require(caches and lines and lines[-1].split()[0] == str(toc.stat().st_size).encode(),
+            'Incomplete squad cache index.')
+    for cache in caches:
+        private(cache, root)
+        entry = (str(cache.stat().st_size)+' 0 0 ..\\SRGame\\CookedPCConsole\\'+cache.name+' 0').encode('ascii')
+        require(cache.stat().st_size and lines.count(entry) == 1, 'Missing cache record for '+cache.name)
+    maps = sorted(source.rglob('*.upk'))
+    require(maps, 'Missing fitted squad missions.')
+    for n, path in enumerate(maps, 1):
+        private(path, root)
+        target = root/game.DLC/path.name
+        private(target, root)
+        print('PROGRESS', n, len(maps), path.name, flush=True)
+        try:
+            base, outfit = squad.read(target), squad.read(path)
+            check_tables(outfit, base)
+            require(base.imports == outfit.imports and
+                    outfit.names[base.namecount:] in ([], ['FieldWalker', 'FieldAdams', 'FieldLugo']),
+                    'Unrecognized outfit tables.')
+            retain = []
+            for i, e in enumerate(outfit.exports):
+                if i < base.expcount and same(base, outfit, i):
+                    continue
+                typ = outfit.class_name(e)
+                allowed = ('Texture2D', 'SkeletalMesh') if i < base.expcount else ('Texture2D', 'MaterialInstanceConstant')
+                player = outfit.full_name(i+1).upper().startswith('CH_PLAYER_')
+                if not player and i < base.expcount and typ == 'Texture2D':
+                    # Some outfits include older Konrad textures in Dolls House.
+                    retain.append(i)
+                    continue
+                require(typ in allowed and player,
+                        'Outfit also changes '+outfit.full_name(i+1))
+                if typ == 'Texture2D':
+                    for key, _, pos, _, _ in game.fix.walk_props(outfit, data(outfit,i), 4)[0]:
+                        if key == 'TextureFileCacheName':
+                            name = outfit.names[int.from_bytes(data(outfit,i)[pos:pos+4], 'little')]
+                            if name in ('FieldWalker', 'FieldAdams', 'FieldLugo'):
+                                require(any(p.stem == name for p in caches), 'Missing cache '+name)
+            if retain:
+                require(not outfit.chunks, 'Compressed fitted squad package.')
+                buf = bytearray(outfit.data)
+                for i in retain:
+                    buf += bytes(-len(buf) % 16)
+                    body = relocate(base, i, len(buf))
+                    struct.pack_into('<ii', buf, outfit.exports[i]['entry']+32, len(body), len(buf))
+                    buf += body
+                path.write_bytes(buf)
+                result = squad.read(path)
+                check_tables(result, outfit)
+                for i in range(outfit.expcount):
+                    assert same(result, base if i in retain else outfit, i)
+            os.replace(path, target)
+        except Exception as exc:
+            raise ValueError(path.name+' - '+(str(exc) or 'Incompatible fitted squad.')) from exc
+    for path in [toc, *caches]:
+        target = root/'SRGame'/path.relative_to(source)
+        require(target.resolve() == target and not target.exists(), 'Duplicate squad file '+path.name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(path, target)
+
+
 def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
     root = Path(root).absolute()
     require(root.resolve(strict=True) == root and STAGING in root.parents and
             mode in ('look', 'lugo', 'import', 'none') and
             all(flag in ('0', '1') for flag in (mix, fps, hat)) and
-            kind in ('textures', 'overhaul', 'campaign') and (kind != 'overhaul' or mix == '0'),
+            kind in ('textures', 'overhaul', 'campaign', 'configured') and (kind != 'overhaul' or mix == '0'),
             'Expected a private overhaul stage.')
     cooked = root/game.COOK
     verified = {}
@@ -166,10 +236,14 @@ def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
             require(game.sha(Path(host.path)) == digest, 'Combined package changed during staging.')
             check_tables(host, base, overhaul_host=True)
 
+    if kind == 'configured' and mode == 'import' and (root/'Squad/SRGame/PCConsoleTOC.txt').exists():
+        fitted_squad(root)
+        mode = 'none'
     if mix == '1':
         shared = {}
-        if kind == 'campaign':
-            for path in (root/'Campaign/SRGame').rglob('*.upk'):
+        if kind in ('campaign', 'configured'):
+            directory = root/('Campaign/SRGame' if kind == 'campaign' else 'SRGame')
+            for path in directory.rglob('*.upk'):
                 key = path.name.casefold()
                 require(key not in shared, 'Duplicate campaign file '+path.name)
                 shared[key] = path
@@ -190,11 +264,11 @@ def run(root, mode, mix='0', fps='0', hat='0', kind='textures'):
         require(core.is_file(), 'Missing overhaul SRGame.upk.')
         # Merge once, verifying every unaffected export before replacing the stage.
         core_addons.apply(root, donors, False, False,
-                          validate_host=_overhaul_core if kind == 'overhaul' else check_host)
+                          validate_host=_overhaul_core if kind in ('overhaul', 'configured') else check_host)
         verified['srgame.upk'] = game.sha(core)
     if mode == 'none':
         return
-    if kind == 'overhaul':
+    if kind in ('overhaul', 'configured'):
         squad.run(root, mode)
         return
     # Every supported squad mission occurs in the cooked 0.8.9 set. Fail on a

@@ -1,5 +1,5 @@
 SPEC OPS MOD LOADER
-Spec Ops: The Line for Windows  |  Version 1.1.0
+Spec Ops: The Line for Windows  |  Version 1.1.1
 
 KNOWN CONFLICT
 

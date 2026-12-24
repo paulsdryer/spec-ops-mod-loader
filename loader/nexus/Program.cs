@@ -693,7 +693,7 @@ namespace LineLoader {
                     }
                     else if(item.WeaponSet&&CampaignLayout(item.Targets))item.Detail="Campaign and weapons    ·    "+item.Detail;
                     else if(item.WeaponSet)item.Detail="Weapon set    ·    "+item.Detail;
-                    else if(SkinMaps(item.Targets)||SquadWithCore(item.Targets)){
+                    else if(SkinMaps(item.Targets)||FlagLayout(item.Targets)||SquadWithCore(item.Targets)){
                         item.IncludesSquad=true;
                         if(n==1638786757 && CI.Equals(Path.GetFileName(p),"Salem Rios Lugo - DLC1.zip"))
                             item.OutfitSlots=7;
@@ -719,7 +719,7 @@ namespace LineLoader {
                         bool isFull=Intake.Overhaul(selected);
                         bool weapons=!isFull&&Intake.WeaponSet(selected);
                         bool bundled=weapons&&MixedSquad(selected);
-                        bool hasSquad=isFull||bundled||SkinMaps(selected)||SquadWithCore(selected);
+                        bool hasSquad=isFull||bundled||SkinMaps(selected)||FlagLayout(selected)||SquadWithCore(selected);
                         rows.Add(new Item{Path=p,Key=key,Variant=variant,PreviewHash=previewHash,PreviewStamp=item.PreviewStamp,Title=label,WeaponSet=weapons,Full=isFull,Bundle=bundled,IncludesSquad=hasSquad,Targets=selected,Detail=mini?"Campaign Mini-Mods    ·    "+(variant==Intake.CampaignAll?"Entire collection":"Select individually"):(guns?variant:title.Replace("_"," "))+"    ·    "+kind+"    ·    Select a variant",Active=prior.Contains(key)});
                     }
                     continue;
@@ -888,9 +888,33 @@ namespace LineLoader {
         return r!=null&&r.Name!=""&&!HasLook(r)&&r.Ops[4]=="0"&&r.Ops[3]!="0"&&
             items.Any(m=>HasLook(m.Recipe)&&m.Recipe.Name!=""&&m.Recipe.Ops[3]==r.Ops[3]);
     }
+    // Field Conditions now ships both default and generated config files.
+    // Match the campaign footprint independently of its ZIP or folder name.
+    static bool ConfiguredCampaign(Item m){
+        if(!m.Full)return false;
+        var keys=m.Entries.Keys;
+        return keys.Contains("Config/DefaultPawn.ini")&&CampaignLayout(keys.Where(k=>
+            !(k.EndsWith(".ini",StringComparison.OrdinalIgnoreCase)&&
+             (k.StartsWith("Config/",StringComparison.OrdinalIgnoreCase)||
+              k.StartsWith("Generated/Config/",StringComparison.OrdinalIgnoreCase)))));
+    }
+    static bool FlagMaps(Item m){
+        if(m.Full||m.Recipe!=null||m.Extension!=null||m.Entries==null)return false;
+        return FlagLayout(m.Entries.Keys);
+    }
+    static bool FlagLayout(IEnumerable<string> targets){
+        if(targets==null)return false;
+        var paths=new HashSet<string>(targets,CI);
+        if(!paths.Remove("PCConsoleTOC.txt"))return false;
+        int before=paths.Count;
+        foreach(string role in new[]{"Walker","Adams","Lugo"})paths.Remove("CookedPCConsole/Field"+role+".tfc");
+        return paths.Count<before&&SkinMaps(paths)&&paths.All(k=>
+            k.StartsWith("DLC/PCConsole/DLC1/",StringComparison.OrdinalIgnoreCase)&&
+            k.EndsWith("_P.upk",StringComparison.OrdinalIgnoreCase));
+    }
     static bool Squad(Item item){
         if(item.Full||item.Extension!=null||item.WeaponSet||item.Multiplayer)return false;
-        if(item.Recipe==null)return SkinMaps(item.Entries.Keys);
+        if(item.Recipe==null)return SkinMaps(item.Entries.Keys)||FlagMaps(item);
         return item.Recipe.Ops[3]=="0"&&item.Recipe.Ops[4]=="0"&&item.Recipe.Ops.Take(3).Any(v=>v!="0");
     }
     // Gameplay builds include a HUD, localization and weapon edits. Keep
@@ -1013,9 +1037,15 @@ namespace LineLoader {
         var packs=items.Where(m=>m.Full).ToArray();
         int replacements=0;
         if(packs.Length>1)throw Conflict("Select one full overhaul at a time. Each supplies its own game and co-op packages.",packs);
+        if(packs.Length==0&&items.Any(CampaignBuild)&&items.Any(FlagMaps)&&items.Count(Squad)>1)
+            throw Conflict("Select one fitted squad for the campaign.",items.Where(Squad));
         if(packs.Length==1){
             var pack=packs[0];
             bool textures=Intake.TextureOverhaul(pack.Entries.Keys);
+            bool configured=ConfiguredCampaign(pack);
+            foreach(var flags in items.Where(FlagMaps))
+                if(!configured||!flags.Entries.Keys.Where(IsPackage).All(pack.Entries.ContainsKey))
+                    throw Conflict("These squad flags need matching Field Conditions missions.",new[]{pack,flags});
             var models=items.Where(Squad).ToArray();
             if(items.Count(m=>ModelLayer(m)&&m.Hash!=Trio)>1)
                 throw Conflict("Choose one enemy model set for this overhaul.",items.Where(m=>ModelLayer(m)&&m.Hash!=Trio));
@@ -1024,7 +1054,7 @@ namespace LineLoader {
             if(models.Length>1&&models.Any(m=>m.Recipe==null))
                 throw Conflict("Choose one imported squad pack or separate character looks for this overhaul.",models);
             foreach(var part in items.Where(m=>m!=pack)){
-                if(OverhaulCore(part)||(textures&&part.Hash==MyMix))continue;
+                if(OverhaulCore(part)||((textures||configured)&&part.Hash==MyMix))continue;
                 if(part.Buttons||models.Contains(part)||part.Multiplayer||WeaponLayer(part)||ModelLayer(part))continue;
                 if(part.Extension==Extras.Fast){pack.Entries.Remove("Splash/PC/Splash.bmp");continue;}
                 if(part.Entries.Keys.All(k=>Intake.Media(k)&&k.StartsWith("Movies/",StringComparison.Ordinal))){
@@ -1388,7 +1418,8 @@ namespace LineLoader {
             originalWeaponHud=Digest(Path.Combine(folder,"SRGame",HudPath));
             originalWeaponText=Digest(Path.Combine(folder,"SRGame","Localization","INT","SRGame.int"));
         }
-        var extras=full?items.Where(m=>OverhaulCore(m)||(textures&&m.Hash==MyMix)).ToArray():new Item[0];
+        bool configured=items.Any(ConfiguredCampaign);
+        var extras=full?items.Where(m=>OverhaulCore(m)||((textures||configured)&&m.Hash==MyMix)).ToArray():new Item[0];
         bool withLanguage=items.Any(x=>x.Translation)&&items.Any(x=>!x.Translation&&x.Entries.ContainsKey("CookedPCConsole/SRGame.upk")&&x.Entries.ContainsKey("Localization/INT/SRGame.int"));
         foreach(Item m in items) {
             if(extras.Contains(m)){
@@ -1443,11 +1474,11 @@ namespace LineLoader {
         }
         if(models.Length>0||extras.Length>0||campaign!=null){
             try{
-                if(textures||extras.Length!=0){
-                    status("Checking overhaul, camera settings and Lugo's headgear");
+                if(textures||extras.Length!=0||models.Any(FlagMaps)){
+                    status(models.Any(FlagMaps)?"Checking fitted squad textures and campaign missions":"Checking overhaul, camera settings and Lugo's headgear");
                     ReportTool(status,"Overhaul","texture_layers.py",root,squadMode,
                         extras.Any(m=>m.Hash==MyMix)?"1":"0",extras.Any(m=>m.Hash==Fps90)?"1":"0",
-                        extras.Any(m=>m.Hash==VolumeFive)?"1":"0",campaign!=null?"campaign":textures?"textures":"overhaul");
+                        extras.Any(m=>m.Hash==VolumeFive)?"1":"0",campaign!=null?"campaign":textures?"textures":(configured||models.Any(FlagMaps))?"configured":"overhaul");
                 }else if(standalone!=null){
                     ReportTool(status,"Squad","squad_layers.py",root,squadMode,"--campaign");
                     sources.Record(root,standalone);

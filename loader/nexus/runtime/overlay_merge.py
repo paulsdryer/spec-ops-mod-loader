@@ -207,6 +207,10 @@ def appendix(p, stock):
         if (Path(stock.path).name.casefold() == "srgame.upk" and tuple(extra) == PAUSE_NAMES and
                 len(added) == 6 and p.expcount == 80214):
             return "pause"
+        if (extra == ["FieldWalker", "FieldAdams", "FieldLugo"] and
+                "MaterialInstanceConstant" in kinds and set(kinds) <= {"MaterialInstanceConstant", "Texture2D"} and
+                all(p.full_name(i+1).upper().startswith("CH_PLAYER_") for i in range(stock.expcount, p.expcount))):
+            return "flags"
         if extra == GLYPHS and kinds == ["Font", "Texture2D", "Texture2D"] and [e["name"] for e in added] == GLYPHS:
             return "glyphs"
         # Walker and Adams may each bring an independently fitted attachment.
@@ -373,6 +377,61 @@ def mission_padding(host, stock):
     return missing
 
 
+def flag_refs(host, donor, stock):
+    """Move fitted uniform references past the campaign music table. Only touch
+    typed material slots, cache names and the two texture lists in a material."""
+    patches = {}
+    old = stock.expcount
+    shift = host.expcount-old
+    linked = set()
+    for i, e in enumerate(donor.exports):
+        kind = donor.class_name(e)
+        if i < old and (kind != "SkeletalMesh" or same(donor, stock, i)):
+            continue
+        raw = data(donor, i)
+        fields, end = game.fix.walk_props(donor, raw, 4)
+        def ref(pos, expected):
+            value = read_int(raw, pos)
+            if value <= old:
+                return
+            require(value <= donor.expcount and donor.class_name(donor.exports[value-1]) == expected,
+                    "Bad fitted uniform reference in "+donor.full_name(i+1))
+            linked.add(value)
+            patches.setdefault(i, []).append((pos, value+shift))
+        if i < old:
+            mesh = game.skmesh.parse(donor, bytes(raw))
+            for slot in range(len(mesh["materials"])):
+                ref(end+32+4*slot, "MaterialInstanceConstant")
+        elif kind == "Texture2D":
+            for key, typ, pos, size, _ in fields:
+                if key == "TextureFileCacheName":
+                    idx = read_int(raw, pos)
+                    require(typ == "NameProperty" and size == 8 and 0 <= idx < donor.namecount,
+                            "Invalid fitted texture cache.")
+                    if idx >= stock.namecount:
+                        patches[i] = [(pos, idx+host.namecount-stock.namecount)]
+        else:
+            require(kind == "MaterialInstanceConstant" and read_int(raw, end) == read_int(raw, end+4) == 0,
+                    "Unsupported fitted material.")
+            for key, typ, pos, size, _ in fields:
+                if key != "TextureParameterValues":
+                    continue
+                at = pos+4
+                for _ in range(read_int(raw, pos)):
+                    params, at = game.fix.walk_props(donor, raw, at)
+                    for label, tag, value, length, _ in params:
+                        if label == "ParameterValue":
+                            require(tag == "ObjectProperty" and length == 4, "Unknown texture parameter.")
+                            ref(value, "Texture2D")
+                require(at == pos+size, "Incomplete texture parameters.")
+            count = read_int(raw, end+32)
+            require(0 < count < 100, "Invalid uniform expression table.")
+            for pos in range(end+36, end+36+4*count, 4):
+                ref(pos, "Texture2D")
+    require(linked == set(range(old+1, donor.expcount+1)), "Unlinked fitted uniform objects.")
+    return patches
+
+
 def extend(host, donor, stock, kind, name):
     """Add the weapon HUD or an independent Walker/Adams storm accessory.
 
@@ -383,7 +442,7 @@ def extend(host, donor, stock, kind, name):
     count = donor.expcount-old
     if kind == "armour":
         return armour.extend(host, donor, stock, name)
-    assert kind in ("glyphs", "storm", "pause")
+    assert kind in ("glyphs", "storm", "pause", "flags")
     assert not any(host.data[host.depoff:host.hdrsize])
     padding = mission_padding(host, stock)
     assert not any(donor.data[donor.depoff:donor.hdrsize])
@@ -399,6 +458,8 @@ def extend(host, donor, stock, kind, name):
             "Unexpected generation table in "+name)
     shift = host.expcount-old
     patches = pause_refs(host, donor, stock, name_refs) if kind == "pause" else {}
+    if kind == "flags":
+        patches = flag_refs(host, donor, stock)
     extra = bytearray()
     rows = {}
     for i in range(old, donor.expcount):
@@ -469,7 +530,7 @@ def extend(host, donor, stock, kind, name):
             pos = scarf._field(donor, i+1, "BaseSkelMesh")[1]-donor.exports[i]["off"]
             assert read_int(payload, pos) == i
             put(payload, pos, i+shift)
-        if kind == "pause":
+        if kind in ("pause", "flags"):
             for pos, value in patches.get(i, []):
                 put(payload, pos, value)
         put(buf, host.depoff+len(names)+rows[i]+36, len(buf))
@@ -698,7 +759,18 @@ def merge(stock, packages, output, name, *, overhaul=None):
         for i in range(result.expcount-host.expcount):
             a, b = stock.expcount+i, host.expcount+i
             assert result.full_name(b+1) == donor.full_name(a+1)
-            if result.class_name(result.exports[b]) in ("Texture2D", "SkeletalMesh"):
+            if kind == "flags":
+                raw = bytearray(relocate(result, b, donor.exports[a]["off"]))
+                for pos, value in patches.get(a, []):
+                    original = read_int(data(donor, a), pos)
+                    require(read_int(raw, pos) == value, "Lost a fitted squad reference.")
+                    if donor.class_name(donor.exports[a]) == "Texture2D":
+                        assert result.names[value] == donor.names[original]
+                    else:
+                        assert result.full_name(value) == donor.full_name(original)
+                    put(raw, pos, original)
+                assert raw == data(donor, a)
+            elif result.class_name(result.exports[b]) in ("Texture2D", "SkeletalMesh"):
                 assert relocate(result, b, donor.exports[a]["off"]) == data(donor, a)
         if kind == "armour":
             armour.verify(result, host, donor, stock)

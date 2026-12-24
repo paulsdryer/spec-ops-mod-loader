@@ -1,6 +1,12 @@
-# Spec Ops Mod Loader 1.1.0
+# Spec Ops Mod Loader 1.1.1
 
 Source for moderator review of [Nexus Mods entry 72](https://www.nexusmods.com/specopstheline/mods/72?tab=files). See [BUILD.md](BUILD.md) to compile and compare against the release. The game is unnecessary for those checks.
+
+## Changes in 1.1.1
+
+- Combine Field Conditions 1.0.0 with a Squad Flags outfit, My mix, or both. This also covers the External Weapons edition.
+- Preserve campaign animations and Konrad textures when applying fitted squad outfits.
+- Keep flag textures connected to the correct uniforms in missions with added music events.
 
 ## Changes in 1.1.0
 
